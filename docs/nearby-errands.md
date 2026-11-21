@@ -245,6 +245,11 @@ included in backups.
   inherited from a list name (e.g. `Shopping #shopping`), each task gets its own
   picker, plus **All at…** on the list heading.
 
+Visited, stop order, added stops, chosen places and place history are written
+with the `NEARBY_DAY_ORIGIN` transaction origin, so they stay out of the undo
+history and Undo keeps reverting list edits. When the distance filter is on but
+no starting point is chosen, Today's stops still shows added and typed places.
+
 The logic is in `src/lib/dayStops.ts` (`planDayStops`).
 
 ### Design choice (2026-11-22): three separate kinds of places

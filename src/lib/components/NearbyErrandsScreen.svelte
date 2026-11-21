@@ -217,6 +217,8 @@
     });
     const dayPlan = $derived(planDayStops({ stops: stopsForDay, errands, isLocationOptional: isLocationOptionalErrand, places: errandPlaces, visited: visitedKeys, order: nearbyDay.order, added: addedStops }));
     let rearrangeView = $state(false);
+    /** The distance filter is on but no starting point is chosen yet. */
+    const needsOrigin = $derived(locationFilterEnabled && !origin);
     const dayStopKeys = $derived(new Set([...dayPlan.stops.map(stop => stop.key), ...visitedKeys]));
     function addStop(stop: { key: string; name: string; locationId?: string }) {
         if (!commitState.isHistorical) addNearbyDayStop(stop, dayPlan.stops.map(planned => planned.key), today);
@@ -630,9 +632,9 @@
                     {@render errandGroup(group, errandRows)}
                 {:else}<li class="hint">{pausedErrands.length ? 'Your remaining errands are paused. Expand Paused errands to resume them.' : 'No matched tasks. Add location hashtags to a todo, note or list name.'}</li>{/each}</ul>
             </section>
-            {#if locationFilterEnabled && !origin}
-                <p class="empty" bind:this={todaysStopsEl}>Choose No filter to see matching errands at any distance, or use your location or a starting-point pill to see nearby errands.</p>
-            {:else}
+            {#if needsOrigin}
+                <p class="empty">Choose No filter to see matching errands at any distance, or use your location or a starting-point pill to see nearby errands. Places you add and places you type for location-free errands still appear below.</p>
+            {/if}
                 <section class="suggestions" aria-labelledby="suggested-stops-heading" bind:this={todaysStopsEl}>
                     <div class="day-heading"><h2 id="suggested-stops-heading">Today’s stops</h2>
                         <button class="rearrange-toggle" class:active={rearrangeView} aria-pressed={rearrangeView} onclick={() => rearrangeView = !rearrangeView}
@@ -641,7 +643,7 @@
                             <span>Rearrange</span>
                         </button>
                     </div>
-                    <p class="coverage" aria-live="polite">{coveredCount} of {errandGroupsAll.length} errand{errandGroupsAll.length === 1 ? '' : 's'} covered by {dayPlan.stops.length} stop{dayPlan.stops.length === 1 ? '' : 's'} {locationFilterEnabled ? `within ${radius} km` : 'without a distance limit'}.</p>
+                    <p class="coverage" aria-live="polite">{coveredCount} of {errandGroupsAll.length} errand{errandGroupsAll.length === 1 ? '' : 's'} covered by {dayPlan.stops.length} stop{dayPlan.stops.length === 1 ? '' : 's'} {needsOrigin ? 'until you choose a starting point' : locationFilterEnabled ? `within ${radius} km` : 'without a distance limit'}.</p>
                     <HelpText label="Help with today’s stops"><p class="hint">A short set of places covering your errands, so you go to each place only once today. Drag a stop’s handle to put stops in the order you’ll visit them. Tap Visited when you leave a place: it won’t be suggested again today unless nowhere else covers an errand, and errands you didn’t finish move to another matching place. For #errand, #bank and other location-free errands, type where you’ll do them; places you used before for the same hashtag are suggested. The plan updates live, starts fresh each day and syncs across your devices.</p></HelpText>
                     {#if errands.length === 0}<p class="empty">{pausedErrands.length ? 'Your remaining errands are paused.' : 'Add location hashtags to an unchecked todo, note or list name to find places to go.'}</p>{/if}
                     {#if needsPlaceGroups.length}
@@ -690,7 +692,7 @@
                             {#each dayPlan.stops as stop, index (stop.key)}{@render dayStopCard(stop, index)}{/each}
                         </div>
                     {/if}
-                    {#if dayPlan.unavailable.length}
+                    {#if dayPlan.unavailable.length && !needsOrigin}
                         <div class="unavailable">
                             <h3>{locationFilterEnabled ? 'Items without a nearby match' : 'Items without a matching location'} ({groupErrands(dayPlan.unavailable.map(errand => ({ errand }))).length})</h3>
                             <ul class="errand-groups">{#each groupErrands(dayPlan.unavailable.map(errand => ({ errand }))) as group (group.id)}
@@ -720,7 +722,6 @@
                         {#if showAlternatives}{#each dayPlan.alternatives as stop (stop.location.id)}{@render stopCard(stop)}{/each}{/if}
                     </details>
                 {/if}
-            {/if}
         {/if}
         <details class="location-free-tags" open>
             <summary>Location-free errand hashtags ({locationOptionalTags.length})</summary>

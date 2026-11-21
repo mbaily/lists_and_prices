@@ -16,7 +16,7 @@ import { readReportAssignments, restoreReportAssignments } from './reportAssignm
 import { validateLocations, normalizeLocationTag, type RetailLocation } from './retailLocations';
 import { isStartingLocation, type StartingLocation } from './startingLocation';
 import { defaultHotSuburbIds, isHotSuburbIds } from './hotSuburbs';
-import { checklistFingerprint, isNearbyChecklistState, NEARBY_CHECKLIST_MEMBERSHIP_ORIGIN, type NearbyChecklistState } from './nearbyChecklist';
+import { checklistFingerprint, isNearbyChecklistState, NEARBY_CHECKLIST_MEMBERSHIP_ORIGIN, NEARBY_DAY_ORIGIN, type NearbyChecklistState } from './nearbyChecklist';
 import { importNameKey } from './importText';
 import { isIncludedErrandId } from './includeEntries';
 import { readRequest as readDokuWikiRequest, readStatus as readDokuWikiStatus, type DokuWikiRequest, type DokuWikiStatus } from './dokuwikiWriter';
@@ -1976,10 +1976,10 @@ export function readNearbyDay(today = localDateKey()): NearbyDay {
 }
 
 function updateNearbyDay(change: (day: NearbyDay) => void, today: string): void {
-	const map = getMutableDoc().getMap('nearby-day');
+	const doc = getMutableDoc();
 	const day = readNearbyDay(today);
 	change(day);
-	map.set('day', day);
+	doc.transact(() => doc.getMap('nearby-day').set('day', day), NEARBY_DAY_ORIGIN);
 }
 
 /** Saves the dragged stop order. Keys not shown keep their place after it. */
@@ -2040,12 +2040,12 @@ export function setErrandPlace(id: string, place: string | null, tag?: string): 
 	const doc = getMutableDoc();
 	const places = doc.getMap<string>('errand-places');
 	const name = place === null ? '' : cleanPlace(place);
-	if (!name) { places.delete(id); return; }
+	if (!name) { doc.transact(() => places.delete(id), NEARBY_DAY_ORIGIN); return; }
 	if (!findYMap(getItems(doc), id) && !isIncludedErrandId(id)) return;
 	doc.transact(() => {
 		places.set(id, name);
 		if (tag) rememberErrandPlace(tag, name);
-	});
+	}, NEARBY_DAY_ORIGIN);
 }
 
 export function readErrandPlaceHistory(): Record<string, string[]> {
@@ -2060,19 +2060,20 @@ export function rememberErrandPlace(tag: string, place: string): void {
 	const name = cleanPlace(place);
 	if (!/^\w+$/.test(normalized)) throw new Error('Invalid errand tag.');
 	if (!name) return;
-	const history = getMutableDoc().getMap<string[]>('errand-place-history');
+	const doc = getMutableDoc();
+	const history = doc.getMap<string[]>('errand-place-history');
 	const previous = readErrandPlaceHistory()[normalized] ?? [];
-	history.set(normalized, [name, ...previous.filter(saved => saved.toLowerCase() !== name.toLowerCase())].slice(0, MAX_PLACE_HISTORY));
+	doc.transact(() => history.set(normalized, [name, ...previous.filter(saved => saved.toLowerCase() !== name.toLowerCase())].slice(0, MAX_PLACE_HISTORY)), NEARBY_DAY_ORIGIN);
 }
 
 export function forgetErrandPlace(tag: string, place: string): void {
 	const normalized = normalizeLocationTag(tag);
 	const previous = readErrandPlaceHistory()[normalized];
 	if (!previous) return;
-	const history = getMutableDoc().getMap<string[]>('errand-place-history');
+	const doc = getMutableDoc();
+	const history = doc.getMap<string[]>('errand-place-history');
 	const next = previous.filter(saved => saved.toLowerCase() !== cleanPlace(place).toLowerCase());
-	if (next.length) history.set(normalized, next);
-	else history.delete(normalized);
+	doc.transact(() => { if (next.length) history.set(normalized, next); else history.delete(normalized); }, NEARBY_DAY_ORIGIN);
 }
 
 export function readNearbyChecklist(): Record<string, NearbyChecklistState> {

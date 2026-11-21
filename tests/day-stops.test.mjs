@@ -172,3 +172,25 @@ test('stops you add stay in the plan, take matching errands first and can be rem
         assert.equal(app.data.readNearbyDay('2026-11-23').added, undefined, 'added stops reset with the day');
     } finally { app.dispose(); }
 });
+
+test('day plan and place changes stay out of undo, so undo still reverts the last list edit', () => {
+    const { app, list } = setup();
+    try {
+        const cash = app.data.createItem(list, 'Cash #bank');
+        app.store.getUndoManager().clear();
+        app.data.updateItem(cash, { name: 'Cash $50 #bank' });
+        app.data.setNearbyStopVisited('coles-a', 'Coles A', true);
+        app.data.saveNearbyDayOrder(['coles-a', 'chemist-a']);
+        app.data.addNearbyDayStop({ key: 'place:mum', name: 'Mum' }, ['coles-a']);
+        app.data.setErrandPlace(cash, 'Northland', 'bank');
+        app.data.forgetErrandPlace('bank', 'Northland');
+        app.data.setErrandPlace(cash, 'Preston', 'bank');
+        app.store.undoLastAction();
+        assert.equal(app.data.readAllItems().find(item => item.id === cash).name, 'Cash #bank', 'undo reverts the item edit');
+        const day = app.data.readNearbyDay();
+        assert.deepEqual(Object.keys(day.visited), ['coles-a']);
+        assert.deepEqual(day.added.map(stop => stop.key), ['place:mum']);
+        assert.equal(app.data.readErrandPlaces()[cash], 'Preston');
+        assert.deepEqual(app.data.readErrandPlaceHistory().bank, ['Preston']);
+    } finally { app.dispose(); }
+});
