@@ -1684,6 +1684,9 @@ export interface BackupFile {
 	nearbyChecklist?: Record<string, NearbyChecklistState>;
 	pausedErrandTags?: string[];
 	pausedErrandItemIds?: string[];
+	nearbyDay?: NearbyDay | null;
+	errandPlaces?: Record<string, string>;
+	errandPlaceHistory?: Record<string, string[]>;
 }
 
 /** Current application data. Device preferences and named history are separate. */
@@ -1718,7 +1721,10 @@ export function exportBackup(): BackupFile {
 		nearbyRecentlyModifiedFirst: readNearbyRecentlyModifiedFirst(),
 		nearbyChecklist: readNearbyChecklist(),
 		pausedErrandTags: readPausedErrandTags(),
-		pausedErrandItemIds: readPausedErrandItemIds()
+		pausedErrandItemIds: readPausedErrandItemIds(),
+		nearbyDay: readSavedNearbyDay(),
+		errandPlaces: readErrandPlaces(),
+		errandPlaceHistory: readErrandPlaceHistory()
 	};
 	validateBackup(backup);
 	return backup;
@@ -1728,7 +1734,7 @@ export function exportBackup(): BackupFile {
 export function validateBackup(value: unknown): asserts value is BackupFile {
 	if (!isRecord(value)) throw new Error('Invalid backup: expected a JSON object.');
 	if (value.version !== 1 && value.version !== 2) throw new Error(`Unsupported backup version: ${String(value.version)}. Update the app if this file came from a newer release.`);
-	const fields = new Set(['version', 'exported', 'folders', 'lists', 'items', 'sheets', 'smartFolders', 'favouriteFolders', 'listFolders', 'customLocations', 'locationOptionalTags', 'startingLocation', 'nearbyLocationFilterEnabled', 'hotSuburbIds', 'nearbyPreviewLimit', 'nearbyRecentlyModifiedFirst', 'nearbyChecklist', 'pausedErrandTags', 'pausedErrandItemIds']);
+	const fields = new Set(['version', 'exported', 'folders', 'lists', 'items', 'sheets', 'smartFolders', 'favouriteFolders', 'listFolders', 'customLocations', 'locationOptionalTags', 'startingLocation', 'nearbyLocationFilterEnabled', 'hotSuburbIds', 'nearbyPreviewLimit', 'nearbyRecentlyModifiedFirst', 'nearbyChecklist', 'pausedErrandTags', 'pausedErrandItemIds', 'nearbyDay', 'errandPlaces', 'errandPlaceHistory']);
 	for (const key of Object.keys(value)) if (!fields.has(key)) throw new Error(`Unrecognized backup section: ${key}. This backup may require a newer app.`);
 	if (value.exported !== undefined && (typeof value.exported !== 'string' || !Number.isFinite(Date.parse(value.exported)))) throw new Error('Invalid backup export date.');
 	const backup = value as unknown as BackupFile;
@@ -1744,6 +1750,9 @@ export function validateBackup(value: unknown): asserts value is BackupFile {
 	if (backup.locationOptionalTags !== undefined && (!Array.isArray(backup.locationOptionalTags) || backup.locationOptionalTags.some(tag => typeof tag !== 'string' || !/^#?\w+$/.test(tag)))) throw new Error('Invalid location-free errand hashtags.');
 	if (backup.pausedErrandTags !== undefined && (!Array.isArray(backup.pausedErrandTags) || backup.pausedErrandTags.some(tag => typeof tag !== 'string' || !/^#?\w+$/.test(tag)))) throw new Error('Invalid paused errand tags.');
 	if (backup.pausedErrandItemIds !== undefined && (!Array.isArray(backup.pausedErrandItemIds) || backup.pausedErrandItemIds.some(id => typeof id !== 'string' || !id.trim()))) throw new Error('Invalid paused errand item ids.');
+	if (backup.nearbyDay != null && !isNearbyDay(backup.nearbyDay)) throw new Error('Invalid nearby day plan.');
+	if (backup.errandPlaces !== undefined && (!isRecord(backup.errandPlaces) || Object.entries(backup.errandPlaces).some(([id, place]) => !id.trim() || typeof place !== 'string' || !place.trim()))) throw new Error('Invalid errand places.');
+	if (backup.errandPlaceHistory !== undefined && (!isRecord(backup.errandPlaceHistory) || Object.entries(backup.errandPlaceHistory).some(([tag, names]) => !/^\w+$/.test(tag) || !Array.isArray(names) || names.some(name => typeof name !== 'string' || !name.trim())))) throw new Error('Invalid errand place history.');
 	if (backup.startingLocation != null && !isStartingLocation(backup.startingLocation)) throw new Error('Invalid starting location.');
 	if (backup.nearbyLocationFilterEnabled !== undefined && typeof backup.nearbyLocationFilterEnabled !== 'boolean') throw new Error('Invalid nearby location filter.');
 	if (backup.hotSuburbIds !== undefined && !isHotSuburbIds(backup.hotSuburbIds)) throw new Error('Invalid hot suburbs.');
@@ -1885,6 +1894,15 @@ export function importBackup(backup: BackupFile, mode: 'replace' | 'merge'): voi
 		const pausedItems = doc.getMap<boolean>('paused-errand-items');
 		if (mode === 'replace') pausedItems.clear();
 		for (const id of backup.pausedErrandItemIds ?? []) pausedItems.set(id, true);
+		const nearbyDay = doc.getMap('nearby-day');
+		if (backup.nearbyDay != null) nearbyDay.set('day', copyNearbyDay(backup.nearbyDay));
+		else if (mode === 'replace' || backup.nearbyDay === null) nearbyDay.delete('day');
+		const errandPlaces = doc.getMap<string>('errand-places');
+		if (mode === 'replace') errandPlaces.clear();
+		for (const [id, place] of Object.entries(backup.errandPlaces ?? {})) errandPlaces.set(id, place);
+		const placeHistory = doc.getMap<string[]>('errand-place-history');
+		if (mode === 'replace') placeHistory.clear();
+		for (const [tag, names] of Object.entries(backup.errandPlaceHistory ?? {})) placeHistory.set(tag, [...names]);
 	});
 }
 
@@ -1915,6 +1933,119 @@ export function setErrandItemPaused(id: string, paused: boolean): void {
 	const items = doc.getMap<boolean>('paused-errand-items');
 	if (paused) items.set(id, true);
 	else items.delete(id);
+}
+
+// ─── Nearby day plan ─────────────────────────────────────────────────────────
+// Today's stop order and visited stops. A plan from an earlier local date reads
+// as empty, and the first change today replaces it.
+
+export interface NearbyDayVisit { name: string; visitedAt: string }
+export interface NearbyDay { date: string; order: string[]; visited: Record<string, NearbyDayVisit> }
+
+export function localDateKey(date = new Date()): string {
+	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+export function isNearbyDay(value: unknown): value is NearbyDay {
+	if (!isRecord(value)) return false;
+	const day = value as unknown as NearbyDay;
+	return typeof day.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day.date)
+		&& Array.isArray(day.order) && day.order.every(key => typeof key === 'string' && !!key)
+		&& isRecord(day.visited) && Object.entries(day.visited).every(([key, visit]) => !!key && isRecord(visit)
+			&& typeof visit.name === 'string' && typeof visit.visitedAt === 'string' && Number.isFinite(Date.parse(visit.visitedAt)));
+}
+
+function copyNearbyDay(day: NearbyDay): NearbyDay {
+	return { date: day.date, order: [...day.order], visited: Object.fromEntries(Object.entries(day.visited).map(([key, visit]) => [key, { ...visit }])) };
+}
+
+/** The stored plan regardless of its date, for backups. */
+export function readSavedNearbyDay(): NearbyDay | null {
+	const day = getDoc().getMap('nearby-day').get('day');
+	return isNearbyDay(day) ? copyNearbyDay(day) : null;
+}
+
+export function readNearbyDay(today = localDateKey()): NearbyDay {
+	const day = getDoc().getMap('nearby-day').get('day');
+	return isNearbyDay(day) && day.date === today ? copyNearbyDay(day) : { date: today, order: [], visited: {} };
+}
+
+function updateNearbyDay(change: (day: NearbyDay) => void, today: string): void {
+	const map = getMutableDoc().getMap('nearby-day');
+	const day = readNearbyDay(today);
+	change(day);
+	map.set('day', day);
+}
+
+/** Saves the dragged stop order. Keys not shown keep their place after it. */
+export function saveNearbyDayOrder(order: string[], today = localDateKey()): void {
+	if (!Array.isArray(order) || order.some(key => typeof key !== 'string' || !key)) throw new Error('Invalid stop order.');
+	updateNearbyDay(day => {
+		const shown = new Set(order);
+		day.order = [...new Set(order), ...day.order.filter(key => !shown.has(key))];
+	}, today);
+}
+
+export function setNearbyStopVisited(key: string, name: string, visited: boolean, today = localDateKey()): void {
+	if (typeof key !== 'string' || !key) throw new Error('Invalid stop.');
+	updateNearbyDay(day => {
+		if (visited) day.visited[key] = { name: name.trim() || key, visitedAt: new Date().toISOString() };
+		else delete day.visited[key];
+	}, today);
+}
+
+// ─── Places chosen for location-free errands ─────────────────────────────────
+
+const MAX_PLACE_HISTORY = 30;
+
+function cleanPlace(name: string): string {
+	return name.replace(/\s+/g, ' ').trim();
+}
+
+export function readErrandPlaces(): Record<string, string> {
+	return Object.fromEntries([...getDoc().getMap<string>('errand-places')]
+		.filter(([id, place]) => !!id && typeof place === 'string' && !!cleanPlace(place)));
+}
+
+/** Sets where you will do a location-free errand, and remembers it for its hashtag. */
+export function setErrandPlace(id: string, place: string | null, tag?: string): void {
+	if (typeof id !== 'string' || !id.trim()) throw new Error('Invalid errand item id.');
+	const doc = getMutableDoc();
+	const places = doc.getMap<string>('errand-places');
+	const name = place === null ? '' : cleanPlace(place);
+	if (!name) { places.delete(id); return; }
+	if (!findYMap(getItems(doc), id) && !isIncludedErrandId(id)) return;
+	doc.transact(() => {
+		places.set(id, name);
+		if (tag) rememberErrandPlace(tag, name);
+	});
+}
+
+export function readErrandPlaceHistory(): Record<string, string[]> {
+	return Object.fromEntries([...getDoc().getMap<string[]>('errand-place-history')]
+		.filter(([tag, names]) => /^\w+$/.test(tag) && Array.isArray(names))
+		.map(([tag, names]) => [tag, names.filter((name): name is string => typeof name === 'string' && !!cleanPlace(name))]));
+}
+
+/** Most recent first, without case-insensitive duplicates. */
+export function rememberErrandPlace(tag: string, place: string): void {
+	const normalized = normalizeLocationTag(tag);
+	const name = cleanPlace(place);
+	if (!/^\w+$/.test(normalized)) throw new Error('Invalid errand tag.');
+	if (!name) return;
+	const history = getMutableDoc().getMap<string[]>('errand-place-history');
+	const previous = readErrandPlaceHistory()[normalized] ?? [];
+	history.set(normalized, [name, ...previous.filter(saved => saved.toLowerCase() !== name.toLowerCase())].slice(0, MAX_PLACE_HISTORY));
+}
+
+export function forgetErrandPlace(tag: string, place: string): void {
+	const normalized = normalizeLocationTag(tag);
+	const previous = readErrandPlaceHistory()[normalized];
+	if (!previous) return;
+	const history = getMutableDoc().getMap<string[]>('errand-place-history');
+	const next = previous.filter(saved => saved.toLowerCase() !== cleanPlace(place).toLowerCase());
+	if (next.length) history.set(normalized, next);
+	else history.delete(normalized);
 }
 
 export function readNearbyChecklist(): Record<string, NearbyChecklistState> {

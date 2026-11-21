@@ -328,7 +328,7 @@ export const helpTopics: HelpTopic[] = [
 				paragraphs: [
 					'Nearby errands matches tasks and notes to places using hashtags. Try Milk #supermarket, Paper #officeworks or Screws #hardware. A hashtag on a list name applies to items without their own recognised errand hashtags. Milk #urgent still inherits Shopping #supermarket; Bread #coles uses its own destination. Recognition uses the whole catalogue, suburbs and saved places, plus your location-free errand hashtags, regardless of distance. Folder tags are not inherited.',
 					'Open 🚗 in the home header. Expand Available location hashtags to discover supported brands, shopping centres and suburbs. Search for a brand or choose Show all hashtags, then select a hashtag to browse matching locations and addresses. Suburb tags such as #brunswick use approximate suburb centres.',
-					'Location-free errand hashtags starts with #bank and #errand. Add your own, such as #shopping, or remove tags in that section of Nearby errands. Matching tasks and lists appear without a starting point or saved destination. Removing a tag keeps the original task text and any matching locations. Your tag list syncs across devices, supports undo and history, and is included in backups. Bank reminders ask you to choose the bank or ATM yourself.'
+					'Location-free errand hashtags starts with #bank and #errand. Add your own, such as #shopping, or remove tags in that section of Nearby errands. Matching tasks and lists appear without a starting point or saved destination. Removing a tag keeps the original task text and any matching locations. Your tag list syncs across devices, supports undo and history, and is included in backups. Choose where to do them under Today’s stops.'
 				]
 			},
 			{
@@ -342,11 +342,13 @@ export const helpTopics: HelpTopic[] = [
 				]
 			},
 			{
-				title: 'Use the checklist and suggested stops',
+				title: 'Use the checklist and today’s stops',
 				paragraphs: [
 					'The clock-icon button to the left of Nearby toggles Recently modified first. When highlighted, it orders source lists by their most recently modified nearby task. All pills from the same list stay together in source order, and task names within each preview also keep their source order. Tasks hidden by the preview limit still contribute to the date. Lists with missing dates go last. Leave it off for the usual order. This choice syncs across devices and is included in backups.',
 					'Errands inheriting hashtags from the same parent list are grouped together. Tasks with their own recognised errand hashtags stay separate. Expand a group to see and control its individual tasks. Items per pill sets how many task names appear in a preview; it does not limit which tasks are considered. Matched tasks can include reminders outside the current radius with an explanation.',
-					'Suggested stops chooses places covering your active matched errands, and Alternatives shows other matching places. Stops are nearest first when using a starting point, or alphabetical with No filter. The suggestions help cover your tasks but do not optimise a driving route. Increase the radius, choose No filter or add a matching personal location if a task has no nearby match.',
+					'Today’s stops chooses a short set of places covering your active matched errands, so you go to each place only once today. Alternatives shows other matching places. Drag a stop’s handle to put stops in the order you’ll visit them; new stops are added at the end. The app does not plan a driving route. Increase the radius, choose No filter or add a matching personal location if a task has no nearby match.',
+					'Tap Visited ✓ when you leave a place. It moves to Visited today and is not suggested again today unless nowhere else covers an errand, when the stop is marked as a return visit. Unfinished errands from a visited place move to another matching place, such as a different Coles. Undo puts a place back. The plan updates live, starts fresh each day and syncs across your devices.',
+					'Location-free errands such as #errand and #bank appear under Choose a place. Type where you’ll do each one, such as ATM at Northland. Places you used before for the same hashtag are suggested as you type; × removes one from the suggestions. Errands with the same place name share a stop. Change on a task in that stop lets you pick again.',
 					'Tick a todo to complete the original task. With named checkboxes, this controls the final completion checkbox and preserves earlier checks. Notes have no completion checkbox. Previews and grouped tasks follow their source list’s order. A pill inheriting its hashtag from a list opens that list from the top, with the 🚗 return icon in its header. An explicitly tagged item pill or individual task opens and highlights that item, with its return icon on the row.'
 				]
 			},
