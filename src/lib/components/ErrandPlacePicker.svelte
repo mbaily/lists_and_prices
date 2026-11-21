@@ -1,6 +1,7 @@
 <script lang="ts">
-    let { tag, history, disabled = false, onChoose, onForget }: {
+    let { tag, history, disabled = false, placeholder = '', onChoose, onForget }: {
         tag: string;
+        placeholder?: string;
         history: readonly string[];
         disabled?: boolean;
         onChoose: (place: string) => void;
@@ -42,7 +43,7 @@
         <input id={uid} role="combobox" aria-autocomplete="list" aria-expanded={expanded} aria-controls={`${uid}-results`}
             aria-label={`Where will you do this #${tag} errand?`}
             aria-activedescendant={expanded && activeIndex >= 0 ? `${uid}-option-${activeIndex}` : undefined}
-            bind:value placeholder={tag === 'bank' ? 'Which bank or ATM?' : 'Where will you do this?'} autocomplete="off" {disabled}
+            bind:value placeholder={placeholder || (tag === 'bank' ? 'Which bank or ATM?' : 'Where will you do this?')} autocomplete="off" {disabled}
             onfocus={() => open = true} onblur={() => { open = false; activeIndex = -1; }}
             oninput={() => { open = true; activeIndex = -1; }} onkeydown={handleKey} />
         <button type="button" class="set" disabled={disabled || !query} onclick={() => choose(value)}>Set</button>

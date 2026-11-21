@@ -207,9 +207,9 @@
     const coveredCount = $derived(errandGroupsAll.filter(group => group.rows.every(row => plannedIds.has(row.errand.item.id))).length);
     const needsPlaceGroups = $derived(groupErrands(dayPlan.needsPlace.map(errand => ({ errand }))));
     function placeTag(errand: Errand): string { return locationOptionalTag(errand) ?? 'errand'; }
-    function choosePlace(group: { rows: { errand: Errand }[] }, place: string) {
+    function choosePlace(rows: readonly { errand: Errand }[], place: string) {
         if (commitState.isHistorical) return;
-        for (const { errand } of group.rows) setErrandPlace(errand.item.id, place, placeTag(errand));
+        for (const { errand } of rows) setErrandPlace(errand.item.id, place, placeTag(errand));
     }
     function clearPlace(errand: Errand) {
         if (!commitState.isHistorical) setErrandPlace(errand.item.id, null);
@@ -224,6 +224,12 @@
         return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(name)}`;
     }
     let dayStopList = $state<HTMLElement>();
+    let todaysStopsEl = $state<HTMLElement>();
+    async function scrollToTodaysStops() {
+        showLocations = false;
+        await tick();
+        todaysStopsEl?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
     let dragKey = $state<string | null>(null);
     let overKey = $state<string | null>(null);
     let dragPointer: number | null = null;
@@ -443,7 +449,16 @@
     <header>
         <button class="back" onclick={onBack} aria-label="Back to lists">←</button>
         <h1>Nearby errands</h1>
-        <button class="manage" onclick={() => showLocations = !showLocations}>{showLocations ? 'Errands' : 'Locations'}</button>
+        <button class="header-icon" onclick={scrollToTodaysStops} aria-label="Today’s stops" title="Today’s stops">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4" /><path d="M5 4h11l-2 3.5 2 3.5H5" /><circle cx="17" cy="18" r="2" /><path d="M9 18h6" /></svg>
+        </button>
+        <button class="header-icon" onclick={() => showLocations = !showLocations} aria-label={showLocations ? 'Errands' : 'Locations'} title={showLocations ? 'Errands' : 'Locations'}>
+            {#if showLocations}
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 1.5 1.5L8 5" /><path d="m4 12 1.5 1.5L8 11" /><path d="m4 18 1.5 1.5L8 17" /><path d="M11 6h9M11 12h9M11 18h9" /></svg>
+            {:else}
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z" /><circle cx="12" cy="10" r="2.4" /></svg>
+            {/if}
+        </button>
     </header>
     <main>
         {#if commitState.isHistorical}<p class="notice">Viewing historical todos, custom locations and errand hashtags. Exit history to make changes.</p>{/if}
@@ -585,9 +600,9 @@
                 {:else}<li class="hint">{pausedErrands.length ? 'Your remaining errands are paused. Expand Paused errands to resume them.' : 'No matched tasks. Add location hashtags to a todo, note or list name.'}</li>{/each}</ul>
             </section>
             {#if locationFilterEnabled && !origin}
-                <p class="empty">Choose No filter to see matching errands at any distance, or use your location or a starting-point pill to see nearby errands.</p>
+                <p class="empty" bind:this={todaysStopsEl}>Choose No filter to see matching errands at any distance, or use your location or a starting-point pill to see nearby errands.</p>
             {:else}
-                <section class="suggestions" aria-labelledby="suggested-stops-heading">
+                <section class="suggestions" aria-labelledby="suggested-stops-heading" bind:this={todaysStopsEl}>
                     <h2 id="suggested-stops-heading">Today’s stops</h2>
                     <p class="coverage" aria-live="polite">{coveredCount} of {errandGroupsAll.length} errand{errandGroupsAll.length === 1 ? '' : 's'} covered by {dayPlan.stops.length} stop{dayPlan.stops.length === 1 ? '' : 's'} {locationFilterEnabled ? `within ${radius} km` : 'without a distance limit'}.</p>
                     <HelpText label="Help with today’s stops"><p class="hint">A short set of places covering your errands, so you go to each place only once today. Drag a stop’s handle to put stops in the order you’ll visit them. Tap Visited when you leave a place: it won’t be suggested again today unless nowhere else covers an errand, and errands you didn’t finish move to another matching place. For #errand, #bank and other location-free errands, type where you’ll do them; places you used before for the same hashtag are suggested. The plan updates live, starts fresh each day and syncs across your devices.</p></HelpText>
@@ -597,15 +612,27 @@
                             <h3>Choose a place ({needsPlaceGroups.length})</h3>
                             <ul class="errand-groups">{#each needsPlaceGroups as group (group.id)}
                                 {@const tag = placeTag(group.rows[0].errand)}
-                                <li class="needs-place-row">
-                                    {#if group.rows.length > 1}
-                                        <button class="errand" onclick={() => onOpenList(group.list.id)}><span>{group.list.name}</span><small>{errandPreview(group.rows.map(row => row.errand), previewLimit)} · #{tag}</small></button>
-                                    {:else}
+                                {#if group.rows.length > 1}
+                                    <li class="needs-place-row needs-place-group">
+                                        <button class="errand" onclick={() => onOpenList(group.list.id)}><span>{group.list.name}</span><small>{group.rows.length} tasks · #{tag} · choose each place below, or all at once here</small></button>
+                                        <ErrandPlacePicker {tag} history={placeHistory[tag] ?? []} disabled={commitState.isHistorical} placeholder="All at…"
+                                            onChoose={(place) => choosePlace(group.rows, place)} onForget={(place) => forgetPlace(tag, place)} />
+                                        <ul class="needs-place-items">{#each group.rows as row (row.errand.item.id)}
+                                            {@const rowTag = placeTag(row.errand)}
+                                            <li class="needs-place-row">
+                                                <button class="errand" onclick={() => openErrand(row.errand)}><span>{row.errand.item.name}</span></button>
+                                                <ErrandPlacePicker tag={rowTag} history={placeHistory[rowTag] ?? []} disabled={commitState.isHistorical}
+                                                    onChoose={(place) => choosePlace([row], place)} onForget={(place) => forgetPlace(rowTag, place)} />
+                                            </li>
+                                        {/each}</ul>
+                                    </li>
+                                {:else}
+                                    <li class="needs-place-row">
                                         <button class="errand" onclick={() => openErrand(group.rows[0].errand)}><span>{group.rows[0].errand.item.name}</span><small>{errandLocation(group.rows[0].errand)} · #{tag}</small></button>
-                                    {/if}
-                                    <ErrandPlacePicker {tag} history={placeHistory[tag] ?? []} disabled={commitState.isHistorical}
-                                        onChoose={(place) => choosePlace(group, place)} onForget={(place) => forgetPlace(tag, place)} />
-                                </li>
+                                        <ErrandPlacePicker {tag} history={placeHistory[tag] ?? []} disabled={commitState.isHistorical}
+                                            onChoose={(place) => choosePlace(group.rows, place)} onForget={(place) => forgetPlace(tag, place)} />
+                                    </li>
+                                {/if}
                             {/each}</ul>
                         </div>
                     {/if}
@@ -696,7 +723,9 @@
 <style>
     .nearby-screen { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); color: var(--text); }
     header { display: flex; align-items: center; gap: .75rem; padding: .65rem .8rem; border-bottom: 1px solid var(--border); flex-shrink: 0; }
-    h1 { font-size: 1.15rem; margin: 0; flex: 1; } h2 { font-size: 1rem; margin: 0 0 .4rem; }
+    h1 { font-size: 1.15rem; margin: 0; flex: 1; }
+    .header-icon { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; flex-shrink: 0; }
+    .suggestions { scroll-margin-top: .5rem; } h2 { font-size: 1rem; margin: 0 0 .4rem; }
     main { overflow-y: auto; padding: 1rem; padding-bottom: max(1rem, env(safe-area-inset-bottom)); flex: 1; }
     main > * { max-width: 760px; margin-left: auto; margin-right: auto; }
     .location-shortcuts { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
@@ -787,6 +816,7 @@
     .needs-place, .visited-today { border: 1px solid var(--border); border-radius: 8px; padding: .8rem; margin: .8rem 0; }
     .needs-place h3, .visited-today h3 { font-size: .95rem; margin: 0; }
     .needs-place-row .errand { padding-bottom: .2rem; }
+    .needs-place-items { margin: .2rem 0 0 1rem; padding-left: .7rem; border-left: 2px solid var(--border); }
     .day-stop .stop-heading { align-items: flex-start; }
     .stop-title { flex: 1; min-width: 0; }
     .stop-actions { display: flex; flex-direction: column; align-items: flex-end; gap: .4rem; flex-shrink: 0; }
