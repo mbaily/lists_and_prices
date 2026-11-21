@@ -1940,7 +1940,9 @@ export function setErrandItemPaused(id: string, paused: boolean): void {
 // as empty, and the first change today replaces it.
 
 export interface NearbyDayVisit { name: string; visitedAt: string }
-export interface NearbyDay { date: string; order: string[]; visited: Record<string, NearbyDayVisit> }
+/** A stop you added yourself: a saved or catalogue location, or a typed place name. */
+export interface NearbyDayAdded { key: string; name: string; locationId?: string }
+export interface NearbyDay { date: string; order: string[]; visited: Record<string, NearbyDayVisit>; added?: NearbyDayAdded[] }
 
 export function localDateKey(date = new Date()): string {
 	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -1952,11 +1954,14 @@ export function isNearbyDay(value: unknown): value is NearbyDay {
 	return typeof day.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day.date)
 		&& Array.isArray(day.order) && day.order.every(key => typeof key === 'string' && !!key)
 		&& isRecord(day.visited) && Object.entries(day.visited).every(([key, visit]) => !!key && isRecord(visit)
-			&& typeof visit.name === 'string' && typeof visit.visitedAt === 'string' && Number.isFinite(Date.parse(visit.visitedAt)));
+			&& typeof visit.name === 'string' && typeof visit.visitedAt === 'string' && Number.isFinite(Date.parse(visit.visitedAt)))
+		&& (day.added === undefined || (Array.isArray(day.added) && day.added.every(stop => isRecord(stop) && typeof stop.key === 'string' && !!stop.key
+			&& typeof stop.name === 'string' && !!stop.name.trim() && (stop.locationId === undefined || (typeof stop.locationId === 'string' && !!stop.locationId)))));
 }
 
 function copyNearbyDay(day: NearbyDay): NearbyDay {
-	return { date: day.date, order: [...day.order], visited: Object.fromEntries(Object.entries(day.visited).map(([key, visit]) => [key, { ...visit }])) };
+	return { date: day.date, order: [...day.order], visited: Object.fromEntries(Object.entries(day.visited).map(([key, visit]) => [key, { ...visit }])),
+		...(day.added ? { added: day.added.map(stop => ({ ...stop })) } : {}) };
 }
 
 /** The stored plan regardless of its date, for backups. */
@@ -1983,6 +1988,28 @@ export function saveNearbyDayOrder(order: string[], today = localDateKey()): voi
 	updateNearbyDay(day => {
 		const shown = new Set(order);
 		day.order = [...new Set(order), ...day.order.filter(key => !shown.has(key))];
+	}, today);
+}
+
+/** Adds a stop to today's plan at the end of the order. Adding it again changes nothing. */
+export function addNearbyDayStop(stop: NearbyDayAdded, currentOrder: readonly string[] = [], today = localDateKey()): void {
+	const name = stop?.name?.replace(/\s+/g, ' ').trim();
+	if (!stop || typeof stop.key !== 'string' || !stop.key || !name) throw new Error('Invalid stop.');
+	updateNearbyDay(day => {
+		const added = day.added ?? [];
+		if (!added.some(saved => saved.key === stop.key)) added.push({ key: stop.key, name, ...(stop.locationId ? { locationId: stop.locationId } : {}) });
+		day.added = added;
+		// Pin the stops shown now so the new stop goes after them.
+		const pinned = [...currentOrder.filter(key => key !== stop.key), stop.key];
+		const shown = new Set(pinned);
+		day.order = [...pinned, ...day.order.filter(key => !shown.has(key))];
+	}, today);
+}
+
+export function removeNearbyDayStop(key: string, today = localDateKey()): void {
+	updateNearbyDay(day => {
+		day.added = (day.added ?? []).filter(stop => stop.key !== key);
+		if (!day.added.length) delete day.added;
 	}, today);
 }
 

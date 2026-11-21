@@ -143,3 +143,32 @@ test('day plan, places and history sync, back up, restore and are read-only in h
         ]) assert.throws(() => a.data.importBackup({ ...backup, [key]: value }, 'replace'), message);
     } finally { a.dispose(); b.dispose(); }
 });
+
+test('stops you add stay in the plan, take matching errands first and can be removed', () => {
+    const { app, list, plan } = setup();
+    try {
+        const milk = app.data.createItem(list, 'Milk #coles');
+        const locations = [colesA, colesB, chemist];
+        const added = () => (app.data.readNearbyDay('2026-11-22').added ?? []).map(stop => ({
+            key: stop.key, name: stop.name, location: locations.find(location => location.id === stop.locationId) ?? null, distanceKm: null }));
+        assert.equal(plan(locations).stops[0].key, 'coles-a');
+        app.data.addNearbyDayStop({ key: 'coles-b', name: 'Coles B', locationId: 'coles-b' }, ['coles-a'], '2026-11-22');
+        app.data.addNearbyDayStop({ key: 'place:mum', name: '  Mum ' }, ['coles-a', 'coles-b'], '2026-11-22');
+        app.data.addNearbyDayStop({ key: 'chemist-a', name: 'Chemist A', locationId: 'chemist-a' }, ['coles-b', 'place:mum'], '2026-11-22');
+        let result = plan(locations, { added: added() });
+        assert.deepEqual(result.stops.map(stop => stop.key), ['coles-b', 'place:mum', 'chemist-a'], 'the added Coles takes the milk, so Coles A drops out');
+        assert.deepEqual(result.stops[0].errands.map(errand => errand.item.id), [milk]);
+        assert.equal(result.stops[1].name, 'Mum');
+        assert.deepEqual(result.stops[2].errands, [], 'added stops stay without errands');
+        assert.ok(result.stops.every(stop => stop.added));
+        app.data.addNearbyDayStop({ key: 'place:mum', name: 'Mum' }, [], '2026-11-22');
+        assert.equal(app.data.readNearbyDay('2026-11-22').added.length, 3, 'adding twice changes nothing');
+        app.data.setNearbyStopVisited('chemist-a', 'Chemist A', true, '2026-11-22');
+        assert.ok(!plan(locations, { added: added() }).stops.some(stop => stop.key === 'chemist-a'));
+        app.data.removeNearbyDayStop('coles-b', '2026-11-22');
+        result = plan(locations, { added: added() });
+        assert.ok(result.stops.some(stop => stop.key === 'coles-a' && !stop.added));
+        assert.ok(!result.stops.some(stop => stop.key === 'coles-b'));
+        assert.equal(app.data.readNearbyDay('2026-11-23').added, undefined, 'added stops reset with the day');
+    } finally { app.dispose(); }
+});
