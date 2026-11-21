@@ -225,6 +225,57 @@ A location supporting `coles` or `woolworths` also supports `supermarket`
 automatically. Other supermarkets can support `supermarket` explicitly. Kmart
 supports `kmart`; it is not a supermarket.
 
+## Today's stops
+
+**Today's stops** plans the day so you go to each place only once if you can
+help it. The plan is live: it updates as errands change. It is kept per local
+day (`nearby-day` in Yjs) and resets at local midnight, syncs across devices and is
+included in backups.
+
+- **Order** is yours. Drag a stop's handle; new stops go at the end. The app
+  does not calculate a route or sort by distance.
+- **Visited ✓** marks a place visited today. It is not suggested again today
+  unless nowhere else covers an errand, when it returns marked as a return
+  visit. Unfinished errands from a visited place move to another matching place.
+- **Rearrange** shows one line per stop and **Add a location**, which puts any
+  catalogue shop, saved location or typed place name into today's plan. A shop
+  you add takes the errands it can cover first, even outside the radius.
+- **Choose a place** lists location-free errands (`#errand`, `#bank`, and any
+  added location-free hashtags) that still need a place. When the hashtag is
+  inherited from a list name (e.g. `Shopping #shopping`), each task gets its own
+  picker, plus **All at…** on the list heading.
+
+The logic is in `src/lib/dayStops.ts` (`planDayStops`).
+
+### Design choice (2026-11-22): three separate kinds of places
+
+The app deliberately keeps three separate kinds of places:
+
+| Kind | Where it comes from | Coordinates | Matches hashtags | Stored in |
+|---|---|---|---|---|
+| **Catalogue and suburbs** | Bundled data (`src/lib/locations/*.json`, suburb centres) | Yes | Yes, e.g. `#coles` | App bundle |
+| **Saved locations** | The Locations (map-pin) screen: name, coordinates, hashtags | Yes | Yes, the hashtags you give it | `custom-locations` |
+| **Typed places** | "Where will you do this?" and "Add as your own place" | No, just a name | No | `errand-places` (per errand), `errand-place-history` (per hashtag), `nearby-day.added` |
+
+Typed places are plain text:
+
+- Each errand remembers the name you gave it. Each location-free hashtag keeps its
+  own most-recent-first history of names (up to 30), and the picker suggests
+  from that history only.
+- A typed place has no distance and ignores the radius. It links to a Google
+  Maps *search* for the name instead of directions.
+- It never attracts errands through hashtags. Errands share a typed-place stop
+  only when their place names match, ignoring case and extra spaces
+  (stop key `place:<name>`).
+
+**Known consequence, accepted:** typing "Coles Northland" for a location-free
+errand creates a stop separate from the catalogue's Coles Northland. If a `#coles`
+errand is also routed there, the plan can show two stops for the same shop. We
+considered letting the place picker search catalogue and saved locations, or
+linking a typed name to a real location, and chose not to. The simple, fast
+free-text picker with per-hashtag history is preferred. Revisit only if double
+stops become a real problem in practice.
+
 ## Database format and initial coverage
 
 The pre-recorded catalogue is **`src/lib/locations/melbourne.json`**, formatted JSON
