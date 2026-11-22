@@ -2292,13 +2292,13 @@
 			</svg>
 		</button>
 		{#if onOpenNearby}
-			<button
-				type="button"
+			<a
+				href="#nearby"
 				class="browse-view-btn nearby-open-btn"
-				onclick={onOpenNearby}
+				onclick={(e) => { if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); onOpenNearby?.(); }}
 				aria-label="Nearby errands"
 				title="Nearby errands"
-			>🚗</button>
+			>🚗</a>
 		{/if}
 		<div class="header-right">
 			{#if navTotal > 1}
@@ -3935,7 +3935,7 @@
 		color: var(--accent);
 	}
 	.browse-view-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-	.nearby-open-btn { font-size: 1.05rem; line-height: 1; }
+	.nearby-open-btn { font-size: 1.05rem; line-height: 1; text-decoration: none; }
 	.header-right {
 		margin-left: auto;
 		flex-shrink: 0;
