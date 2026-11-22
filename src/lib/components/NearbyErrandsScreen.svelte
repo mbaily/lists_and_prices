@@ -694,7 +694,7 @@
                                 {@const errandNames = stopErrandNames(stop.errands)}
                                 <li class="stop-pill" data-stop-key={stop.key} class:dragging={dragKey === stop.key} class:drop-target={dragKey !== null && overKey === stop.key && dragKey !== stop.key} class:return-pill={stop.returnVisit}>
                                     {@render stopDragHandle(stop, index)}
-                                    <span class="stop-pill-label" title={errandNames.length ? `${stop.name}: ${errandNames.join(' · ')}` : stop.name}><span class="stop-pill-name">{stop.name}</span>{#each errandNames as name}<span class="stop-pill-errand"><span aria-hidden="true"> · </span>{name}</span>{/each}</span>
+                                    <span class="stop-pill-label" title={errandNames.length ? `${stop.name}: ${errandNames.join(' · ')}` : stop.name}><span class="stop-pill-name">{stop.name}</span>{#if errandNames.length}<span class="stop-pill-errands">{#each errandNames as name, errandIndex}<span class="stop-pill-errand">{name}{#if errandIndex < errandNames.length - 1}<span class="stop-pill-dot" aria-hidden="true">•</span>{/if}</span> {/each}</span>{/if}</span>
                                     <small>{stop.errands.length ? `${groupErrands(stop.errands.map(errand => ({ errand }))).length} errand${groupErrands(stop.errands.map(errand => ({ errand }))).length === 1 ? '' : 's'}` : 'No errands'}</small>
                                     {#if stop.added}<button class="remove-stop" disabled={commitState.isHistorical} onclick={() => removeStop(stop.key)} aria-label={`Remove ${stop.name} from the trip`} title="Remove from the trip">×</button>{/if}
                                 </li>
@@ -908,9 +908,13 @@
     .stop-pill.dragging { opacity: .5; }
     .stop-pill.drop-target { outline: 2px solid var(--accent); outline-offset: -2px; }
     .stop-pill.return-pill { border-color: #d97706; }
-    /* Name then errands wrap onto at most two lines; anything past that scrolls inside the pill. */
-    .stop-pill-label { flex: 1; min-width: 0; line-height: 1.35; max-height: 2.7em; overflow-y: auto; overflow-wrap: anywhere; }
-    .stop-pill-errand { color: var(--text2); font-size: .85em; }
+    .stop-pill-label { flex: 1; min-width: 0; display: flex; align-items: center; gap: .5rem; }
+    .stop-pill-name { flex: 0 1 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* Errands fill up to two lines beside the name; extra lines flow into columns to the right that scroll sideways. */
+    .stop-pill-errands { flex: 1 1 0; min-width: 0; max-height: 2.7em; line-height: 1.35; column-count: 1; column-gap: 1.5em; column-fill: auto; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-overflow-scrolling: touch; color: var(--text2); font-size: .85em; }
+    .stop-pill-errands::-webkit-scrollbar { display: none; }
+    .stop-pill-errand { white-space: nowrap; }
+    .stop-pill-dot { display: inline-block; padding: 0 .5em; font-size: 1.1em; line-height: 1; color: var(--text); }
     .stop-pill small { flex-shrink: 0; }
     .remove-stop { flex-shrink: 0; width: 36px; height: 36px; padding: 0; border: 0; background: transparent; font-size: 1.3rem; }
     .visited-row { display: flex; align-items: center; gap: .6rem; padding: .5rem 0; }
