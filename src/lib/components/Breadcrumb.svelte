@@ -2,6 +2,8 @@
 	export interface BreadcrumbItem {
 		label: string;
 		onNavigate?: () => void;
+		/** Hash URL for the crumb, so middle/Ctrl-click opens it in a new tab. */
+		href?: string;
 		home?: boolean;
 	}
 </script>
@@ -73,7 +75,11 @@
 				{#if index > 0}
 					{@render separator()}
 				{/if}
-				{#if item.onNavigate}
+				{#if item.onNavigate && item.href}
+					<a class="crumb" class:home={item.home} href={item.href} onclick={(e) => { if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); item.onNavigate?.(); }} aria-label={item.label} title={item.label}>
+						{@render label(item)}
+					</a>
+				{:else if item.onNavigate}
 					<button type="button" class="crumb" class:home={item.home} onclick={item.onNavigate} aria-label={item.label} title={item.label}>
 						{@render label(item)}
 					</button>
@@ -141,8 +147,8 @@
 		text-decoration: none;
 		white-space: nowrap;
 	}
-	button { cursor: pointer; }
-	button.crumb { color: var(--accent); }
+	button, a.crumb { cursor: pointer; }
+	button.crumb, a.crumb { color: var(--accent); }
 	.crumb:not(.current):not(.home) { padding-inline: 0.2rem; }
 	.label {
 		min-width: 0;
@@ -179,10 +185,10 @@
 	}
 	.search-return svg { width: 16px; height: 16px; flex-shrink: 0; }
 	@media (hover: hover) {
-		button:hover { background: var(--bg3); color: var(--text); }
+		button:hover, a.crumb:hover { background: var(--bg3); color: var(--text); }
 	}
-	button:active { background: var(--bg3); }
-	button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+	button:active, a.crumb:active { background: var(--bg3); }
+	button:focus-visible, a.crumb:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 	@media (max-width: 600px) {
 		.parent { display: none; }
 		.search-return .label { display: none; }

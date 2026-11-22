@@ -733,7 +733,8 @@
 		label: folderName(id),
 		home: index === 0,
 		onNavigate: index < breadcrumb.length - 1 || (index === 0 && showSearch)
-			? () => navigateBreadcrumb(index) : undefined
+			? () => navigateBreadcrumb(index) : undefined,
+		href: buildHash(breadcrumb.slice(0, index + 1), null)
 	})));
 
 	// ── Create folder ────────────────────────────────────────────────────────────

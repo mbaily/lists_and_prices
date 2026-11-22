@@ -301,9 +301,10 @@
 
 	// ── Breadcrumb ────────────────────────────────────────────────────────────────
 	let breadcrumbItems = $derived.by((): BreadcrumbItem[] => {
-		const home: BreadcrumbItem = { label: 'Home', home: true, onNavigate: onHome };
+		const home: BreadcrumbItem = { label: 'Home', home: true, onNavigate: onHome, href: '#' };
 		if (!listMeta) return [home];
 		const folders: BreadcrumbItem[] = [];
+		const folderIds: string[] = [];
 		const visited = new Set<string>();
 		let fid: string | null = listMeta.folderId;
 		while (fid !== null) {
@@ -312,15 +313,20 @@
 			const f = allFolders.find((x) => x.id === fid);
 			if (!f) break;
 			folders.unshift({ label: f.name, onNavigate: () => onNavigateTo?.(f.id) });
+			folderIds.unshift(f.id);
 			fid = f.parentId;
 		}
+		// Each folder crumb's hash is the folder path from the root down to it.
+		folders.forEach((crumb, index) => {
+			crumb.href = '#f/' + folderIds.slice(0, index + 1).join('/');
+		});
 		const path = listFolderPath(listFoldersById, viewFolderId);
 		if (path.length === 0) return [home, ...folders, { label: listMeta.name }];
 		return [
 			home,
 			...folders,
-			{ label: listMeta.name, onNavigate: () => openListFolder(null) },
-			...path.slice(0, -1).map((folder): BreadcrumbItem => ({ label: folder.name, onNavigate: () => openListFolder(folder.id) })),
+			{ label: listMeta.name, onNavigate: () => openListFolder(null), href: `#l/${listId}` },
+			...path.slice(0, -1).map((folder): BreadcrumbItem => ({ label: folder.name, onNavigate: () => openListFolder(folder.id), href: `#l/${listId}/${folder.id}` })),
 			{ label: path[path.length - 1].name }
 		];
 	});
