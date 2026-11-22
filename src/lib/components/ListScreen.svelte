@@ -2188,13 +2188,27 @@
 	let screenEl = $state<HTMLElement | null>(null);
 	let headerEl = $state<HTMLElement | null>(null);
 
+	let mobileHomeBtnEl = $state<HTMLElement | null>(null);
+
+	// Start the toolbar scrolled so the home button (after the breadcrumb) sits at
+	// the left edge of the screen. Buttons at the far right may then run off-screen.
+	// When the home button is hidden (wide screens), fall back to the right end.
+	function scrollHeaderToHome() {
+		if (!headerEl) return;
+		const btn = mobileHomeBtnEl;
+		if (btn && btn.getClientRects().length > 0) {
+			const offset = btn.getBoundingClientRect().left - headerEl.getBoundingClientRect().left;
+			headerEl.scrollLeft = Math.max(0, headerEl.scrollLeft + offset);
+		} else {
+			headerEl.scrollLeft = headerEl.scrollWidth;
+		}
+	}
+
 	$effect(() => {
 		void listId;
 		if (headerEl) {
-			headerEl.scrollLeft = headerEl.scrollWidth;
-			requestAnimationFrame(() => {
-				if (headerEl) headerEl.scrollLeft = headerEl.scrollWidth;
-			});
+			scrollHeaderToHome();
+			requestAnimationFrame(scrollHeaderToHome);
 		}
 	});
 </script>
@@ -2216,6 +2230,7 @@
 		<button
 			type="button"
 			class="mobile-home-btn"
+			bind:this={mobileHomeBtnEl}
 			onclick={onHome}
 			aria-label="Home"
 			title="Home"
