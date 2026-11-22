@@ -8,7 +8,7 @@
     import { readLocationOptionalTags, setLocationOptionalTag } from '$lib/data';
     import { addNearbyDayStop, removeNearbyDayStop } from '$lib/data';
     import AddStopPicker from './AddStopPicker.svelte';
-    import { twoLineScroll } from '$lib/twoLineScroll';
+    import StopPillText from './StopPillText.svelte';
     import { readNearbyDay, saveNearbyDayOrder, markNearbyStopVisited, clearNearbyStopVisit, startNewNearbyTrip, readErrandPlaces, setErrandPlace, readErrandPlaceHistory, forgetErrandPlace } from '$lib/data';
     import { planDayStops, type DayStop } from '$lib/dayStops';
     import ErrandPlacePicker from './ErrandPlacePicker.svelte';
@@ -694,10 +694,9 @@
                             {#each dayPlan.stops as stop, index (stop.key)}
                                 {@const errandNames = stopErrandNames(stop.errands)}
                                 {@const errandCount = groupErrands(stop.errands.map(errand => ({ errand }))).length}
-                                {@const countLabel = errandCount ? `${errandCount} errand${errandCount === 1 ? '' : 's'}` : 'No errands'}
                                 <li class="stop-pill" data-stop-key={stop.key} class:dragging={dragKey === stop.key} class:drop-target={dragKey !== null && overKey === stop.key && dragKey !== stop.key} class:return-pill={stop.returnVisit}>
                                     {@render stopDragHandle(stop, index)}
-                                    <span class="stop-pill-label" title={`${stop.name}${errandNames.map(name => ` · ${name}`).join('')} · ${countLabel}`} use:twoLineScroll={[stop.name, errandNames, countLabel]}><span class="stop-pill-text"><span class="stop-pill-name">{stop.name}</span><span class="stop-pill-dot" aria-hidden="true">•</span><small class="stop-pill-count" aria-label={countLabel}>{errandCount}</small>{#each errandNames as name}<span class="stop-pill-dot" aria-hidden="true">•</span><wbr><span class="stop-pill-errand">{name}</span>{/each}</span></span>
+                                    <StopPillText name={stop.name} count={errandCount} errands={errandNames} />
                                     {#if stop.added}<button class="remove-stop" disabled={commitState.isHistorical} onclick={() => removeStop(stop.key)} aria-label={`Remove ${stop.name} from the trip`} title="Remove from the trip">×</button>{/if}
                                 </li>
                             {:else}<li class="hint">No stops yet. Add a location below.</li>{/each}
@@ -910,14 +909,6 @@
     .stop-pill.dragging { opacity: .5; }
     .stop-pill.drop-target { outline: 2px solid var(--accent); outline-offset: -2px; }
     .stop-pill.return-pill { border-color: #d97706; }
-    /* One text (name, errands, count) wrapped over at most two lines; twoLineScroll widens it to scroll sideways when longer. */
-    .stop-pill-label { flex: 1 1 0; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
-    .stop-pill-label::-webkit-scrollbar { display: none; }
-    .stop-pill-text { display: block; line-height: 1.35; }
-    .stop-pill-count { color: var(--text2); white-space: nowrap; }
-    .stop-pill-errand { color: var(--text2); font-size: .85em; }
-    /* Fixed rem sizes keep the gap either side of every dot the same. */
-    .stop-pill-dot { padding: 0 .45rem; font-size: 1rem; color: var(--text); }
     .remove-stop { flex-shrink: 0; width: 36px; height: 36px; padding: 0; border: 0; background: transparent; font-size: 1.3rem; }
     .visited-row { display: flex; align-items: center; gap: .6rem; padding: .5rem 0; }
     .visited-row span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
