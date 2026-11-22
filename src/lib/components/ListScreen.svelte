@@ -2257,18 +2257,6 @@
 			disabled={!canEditList}
 			style={commitState.isHistorical ? 'cursor: default; opacity: 0.7' : ''}
 		>{listMeta?.done ? '☑' : '☐'}</button>
-		<a
-			href={existingWikiPages.has('list:' + listId) ? `#wiki:list:${encodeURI(listId)}` : '#wiki:start'}
-			class="icon-btn wiki-nav-btn"
-			class:has-wiki={existingWikiPages.has('list:' + listId)}
-			onclick={(e) => {
-				if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-				e.preventDefault();
-				openWikiPage(existingWikiPages.has('list:' + listId) ? 'list:' + listId : 'start');
-			}}
-			aria-label="Wiki"
-			title={existingWikiPages.has('list:' + listId) ? 'Open List Wiki Page' : 'Mini Wiki'}
-		>📖</a>
 		<div class="header-menu-wrap">
 			<button class="type-btn" onclick={(e) => {
 				showCopySubmenu = false;
@@ -3074,7 +3062,7 @@
 					<button role="menuitem" disabled={isPasting || !canEditList} onclick={() => { showHeaderMenu = false; importFromClipboard('tasks'); }}>☑ Import as tasks</button>
 				{/if}
 				<button role="menuitem" aria-haspopup="menu" onclick={() => showCopySubmenu = true}>📋 Copy as… ›</button>
-				<a role="menuitem" class="header-menu-link" href={existingWikiPages.has('list:' + listId) ? `#wiki:list:${encodeURI(listId)}` : '#wiki:start'} onclick={(e) => { showHeaderMenu = false; if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); openWikiPage(existingWikiPages.has('list:' + listId) ? 'list:' + listId : 'start'); }}>📖 List Wiki Page</a>
+				<a role="menuitem" class="header-menu-link" href={`#wiki:list:${encodeURI(listId)}`} onclick={(e) => { showHeaderMenu = false; if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); openWikiPage('list:' + listId); }}>📖 List Wiki Page</a>
 				<button role="menuitem" disabled={!canEditList} onclick={() => { showHeaderMenu = false; toggleJournalMode(); }}>{journalMode ? '🗓 Hide dates (journal mode)' : '🗓 Show dates (journal mode)'}</button>
 				{#if !commitState.isHistorical}
 					<button role="menuitem" onclick={() => { showHeaderMenu = false; toggleType(); }}>{isPriced ? '📋 Switch to plain list' : '💰 Switch to priced list'}</button>
@@ -3702,23 +3690,6 @@
 		color: #fff;
 	}
 	.ref-pill.wiki-pill::before { content: none; }
-	.wiki-nav-btn {
-		font-size: 1.3rem;
-		padding: 0.15rem 0.2rem;
-		background: none;
-		border: none;
-		cursor: pointer;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		flex-shrink: 0;
-		text-decoration: none;
-		color: var(--text);
-	}
-	.wiki-nav-btn.has-wiki {
-		color: var(--accent);
-		filter: drop-shadow(0 0 2px var(--accent));
-	}
 	.dokuwiki-badge {
 		background: none;
 		border: none;
