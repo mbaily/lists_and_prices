@@ -178,3 +178,14 @@ test('preview limit syncs and survives backups, undo and history with validated 
         assert.equal(a.data.readNearbyPreviewLimit(), 3);
     } finally { a.dispose(); b.dispose(); }
 });
+
+test('stop pills summarise errands as abbreviated names joined by dots', async () => {
+    const { abbreviateErrand, stopErrandSummary } = await import('../src/lib/errandGroups.ts');
+    assert.equal(abbreviateErrand('Buy milk #coles'), 'Buy milk');
+    assert.equal(abbreviateErrand('Return the broken kettle to the shop'), 'Return the broken…');
+    assert.equal(abbreviateErrand('Pick up #2 parcel'), 'Pick up #2…');
+    assert.equal(abbreviateErrand('Supercalifragilisticexpialidocious'), 'Supercalifragilis…');
+    const errand = name => ({ item: { name } });
+    assert.equal(stopErrandSummary([errand('Milk'), errand('Bread #coles'), errand('Milk')]), 'Milk · Bread');
+    assert.equal(stopErrandSummary([]), '');
+});

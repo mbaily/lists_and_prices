@@ -11,7 +11,7 @@
     import { readNearbyDay, saveNearbyDayOrder, markNearbyStopVisited, clearNearbyStopVisit, startNewNearbyTrip, readErrandPlaces, setErrandPlace, readErrandPlaceHistory, forgetErrandPlace } from '$lib/data';
     import { planDayStops, type DayStop } from '$lib/dayStops';
     import ErrandPlacePicker from './ErrandPlacePicker.svelte';
-    import { groupErrands, errandPreview } from '$lib/errandGroups';
+    import { groupErrands, errandPreview, stopErrandSummary } from '$lib/errandGroups';
     import { docState, commitState } from '$lib/yjsStore.svelte';
     import { updateList, readFolders, readLists, readAllItems, readListFolders, readCustomLocations, saveCustomLocation, deleteCustomLocation, readStartingLocation, saveStartingLocation, readNearbyLocationFilterEnabled, saveNearbyLocationFilterEnabled, readHotSuburbIds, saveHotSuburbIds, readNearbyPreviewLimit, saveNearbyPreviewLimit, isItemDone, readNearbyChecklist, nearbyItemFingerprint, rememberNearbyChecklist, dismissNearbyChecklist, setNearbyTodoDone, readPausedErrandTags, setErrandTagPaused, readPausedErrandItemIds, setErrandItemPaused } from '$lib/data';
     import { collectErrands, nearbyStops, isErrandPaused, isLocationOptionalErrand, locationOptionalTag, type NearbyStop, type Errand } from '$lib/nearbyErrands';
@@ -691,9 +691,10 @@
                     {#if rearrangeView}
                         <ul class="stop-pills" bind:this={dayStopList}>
                             {#each dayPlan.stops as stop, index (stop.key)}
+                                {@const summary = stopErrandSummary(stop.errands)}
                                 <li class="stop-pill" data-stop-key={stop.key} class:dragging={dragKey === stop.key} class:drop-target={dragKey !== null && overKey === stop.key && dragKey !== stop.key} class:return-pill={stop.returnVisit}>
                                     {@render stopDragHandle(stop, index)}
-                                    <span class="stop-pill-name" title={stop.name}>{stop.name}</span>
+                                    <span class="stop-pill-label" title={summary ? `${stop.name}: ${stop.errands.map(errand => errand.item.name.replace(/\s+/g, ' ').trim()).join(' · ')}` : stop.name}><span class="stop-pill-name">{stop.name}</span>{#if summary}<span class="stop-pill-errands"> · {summary}</span>{/if}</span>
                                     <small>{stop.errands.length ? `${groupErrands(stop.errands.map(errand => ({ errand }))).length} errand${groupErrands(stop.errands.map(errand => ({ errand }))).length === 1 ? '' : 's'}` : 'No errands'}</small>
                                     {#if stop.added}<button class="remove-stop" disabled={commitState.isHistorical} onclick={() => removeStop(stop.key)} aria-label={`Remove ${stop.name} from the trip`} title="Remove from the trip">×</button>{/if}
                                 </li>
@@ -907,7 +908,9 @@
     .stop-pill.dragging { opacity: .5; }
     .stop-pill.drop-target { outline: 2px solid var(--accent); outline-offset: -2px; }
     .stop-pill.return-pill { border-color: #d97706; }
-    .stop-pill-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .stop-pill-label { flex: 1; min-width: 0; display: flex; overflow: hidden; white-space: nowrap; }
+    .stop-pill-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .stop-pill-errands { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text2); font-size: .85em; white-space: pre; }
     .stop-pill small { flex-shrink: 0; }
     .remove-stop { flex-shrink: 0; width: 36px; height: 36px; padding: 0; border: 0; background: transparent; font-size: 1.3rem; }
     .visited-row { display: flex; align-items: center; gap: .6rem; padding: .5rem 0; }
