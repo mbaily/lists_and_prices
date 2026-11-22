@@ -8,6 +8,7 @@
     import { readLocationOptionalTags, setLocationOptionalTag } from '$lib/data';
     import { addNearbyDayStop, removeNearbyDayStop } from '$lib/data';
     import AddStopPicker from './AddStopPicker.svelte';
+    import { twoLineScroll } from '$lib/twoLineScroll';
     import { readNearbyDay, saveNearbyDayOrder, markNearbyStopVisited, clearNearbyStopVisit, startNewNearbyTrip, readErrandPlaces, setErrandPlace, readErrandPlaceHistory, forgetErrandPlace } from '$lib/data';
     import { planDayStops, type DayStop } from '$lib/dayStops';
     import ErrandPlacePicker from './ErrandPlacePicker.svelte';
@@ -692,10 +693,11 @@
                         <ul class="stop-pills" bind:this={dayStopList}>
                             {#each dayPlan.stops as stop, index (stop.key)}
                                 {@const errandNames = stopErrandNames(stop.errands)}
+                                {@const errandCount = groupErrands(stop.errands.map(errand => ({ errand }))).length}
+                                {@const countLabel = errandCount ? `${errandCount} errand${errandCount === 1 ? '' : 's'}` : 'No errands'}
                                 <li class="stop-pill" data-stop-key={stop.key} class:dragging={dragKey === stop.key} class:drop-target={dragKey !== null && overKey === stop.key && dragKey !== stop.key} class:return-pill={stop.returnVisit}>
                                     {@render stopDragHandle(stop, index)}
-                                    <span class="stop-pill-label" title={errandNames.length ? `${stop.name}: ${errandNames.join(' · ')}` : stop.name}><span class="stop-pill-name">{stop.name}</span>{#each errandNames as name}<span class="stop-pill-dot" aria-hidden="true">•</span><wbr><span class="stop-pill-errand">{name}</span>{/each}</span>
-                                    <small>{stop.errands.length ? `${groupErrands(stop.errands.map(errand => ({ errand }))).length} errand${groupErrands(stop.errands.map(errand => ({ errand }))).length === 1 ? '' : 's'}` : 'No errands'}</small>
+                                    <span class="stop-pill-label" title={`${stop.name}${errandNames.map(name => ` · ${name}`).join('')} · ${countLabel}`} use:twoLineScroll={[stop.name, errandNames, countLabel]}><span class="stop-pill-text"><span class="stop-pill-name">{stop.name}</span>{#each errandNames as name}<span class="stop-pill-dot" aria-hidden="true">•</span><wbr><span class="stop-pill-errand">{name}</span>{/each}<span class="stop-pill-dot" aria-hidden="true">•</span><wbr><small class="stop-pill-count">{countLabel}</small></span></span>
                                     {#if stop.added}<button class="remove-stop" disabled={commitState.isHistorical} onclick={() => removeStop(stop.key)} aria-label={`Remove ${stop.name} from the trip`} title="Remove from the trip">×</button>{/if}
                                 </li>
                             {:else}<li class="hint">No stops yet. Add a location below.</li>{/each}
@@ -908,14 +910,14 @@
     .stop-pill.dragging { opacity: .5; }
     .stop-pill.drop-target { outline: 2px solid var(--accent); outline-offset: -2px; }
     .stop-pill.return-pill { border-color: #d97706; }
-    /* Name and errands are one wrapped text of up to two lines; extra lines flow into columns to the right that scroll sideways. */
-    /* Name and errands are one wrapped text of up to two lines; extra lines flow into columns to the right that scroll sideways. */
-    .stop-pill-label { flex: 1 1 0; min-width: 0; max-height: 2.7em; line-height: 1.35; column-count: 1; column-gap: 1.5em; column-fill: auto; overflow-x: auto; overflow-y: hidden; overflow-wrap: anywhere; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+    /* One text (name, errands, count) wrapped over at most two lines; twoLineScroll widens it to scroll sideways when longer. */
+    .stop-pill-label { flex: 1 1 0; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
     .stop-pill-label::-webkit-scrollbar { display: none; }
+    .stop-pill-text { display: block; line-height: 1.35; }
+    .stop-pill-count { color: var(--text2); white-space: nowrap; }
     .stop-pill-errand { color: var(--text2); font-size: .85em; }
     /* Fixed rem sizes keep the gap either side of every dot the same. */
     .stop-pill-dot { padding: 0 .45rem; font-size: 1rem; color: var(--text); }
-    .stop-pill small { flex-shrink: 0; }
     .remove-stop { flex-shrink: 0; width: 36px; height: 36px; padding: 0; border: 0; background: transparent; font-size: 1.3rem; }
     .visited-row { display: flex; align-items: center; gap: .6rem; padding: .5rem 0; }
     .visited-row span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
