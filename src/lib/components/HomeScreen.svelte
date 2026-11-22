@@ -2132,22 +2132,14 @@ ${bodyHtml}
 						</div>
 					{:else}
 						<button class="row-name" onclick={() => { openListId = list.id; renamingId = null; }}>
-							{list.type === 'priced' ? '💰' : '📋'} {#each splitWithTags(list.name) as part}{#if part.type === 'tag'}<span class="tag-pill" role="button" style="--pill-color:{list.color}" onclick={(e) => { e.stopPropagation(); const t = part.value.slice(1).toLowerCase(); activeTagFilter = activeTagFilter === t ? null : t; }}>{part.value}</span>{:else}{part.value}{/if}{/each}
+							{list.type === 'priced' ? '💰' : '📋'} {#each splitWithTags(list.name) as part}{#if part.type === 'tag'}<span class="tag-pill" role="button" style="--pill-color:{list.color}" onclick={(e) => { e.stopPropagation(); const t = part.value.slice(1).toLowerCase(); activeTagFilter = activeTagFilter === t ? null : t; }}>{part.value}</span>{:else}{part.value}{/if}{/each}{#if listWikiPages.has('list:' + list.id)}
+							<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+							<span
+								class="list-wiki-badge"
+								title="Open list wiki page"
+								onclick={(e) => { e.stopPropagation(); wikiInitialPage = `list:${list.id}`; showWikiModal = true; }}
+							>📖</span>{/if}
 						</button>
-					{/if}
-					{#if listWikiPages.has('list:' + list.id) && renamingId !== list.id}
-						<a
-							href={`#wiki:list:${encodeURI(list.id)}`}
-							class="list-wiki-badge"
-							onclick={(e) => {
-								if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-								e.preventDefault();
-								wikiInitialPage = `list:${list.id}`;
-								showWikiModal = true;
-							}}
-							title="Open list wiki page"
-							aria-label="Open list wiki page"
-						>📖</a>
 					{/if}
 					<button
 						class="fav-btn"
@@ -2742,11 +2734,10 @@ ${bodyHtml}
 		padding: 0;
 	}
 	.list-wiki-badge {
-		flex-shrink: 0;
-		font-size: 0.95rem;
+		font-size: 0.85em;
 		padding: 0 0.25rem;
 		opacity: 0.85;
-		text-decoration: none;
+		cursor: pointer;
 	}
 	.row-actions {
 		display: flex;
