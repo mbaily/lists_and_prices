@@ -215,7 +215,7 @@
         return [...stops, ...extra];
     });
     const dayPlan = $derived(planDayStops({ stops: stopsForDay, errands, isLocationOptional: isLocationOptionalErrand, places: errandPlaces, visits: nearbyDay.visited, order: nearbyDay.order, added: addedStops }));
-    let rearrangeView = $state(false);
+    let rearrangeView = $state(true);
     /** The distance filter is on but no starting point is chosen yet. */
     const needsOrigin = $derived(locationFilterEnabled && !origin);
     const dayStopKeys = $derived(new Set([...dayPlan.stops.map(stop => stop.key), ...visitedKeys]));
@@ -694,7 +694,7 @@
                                 {@const errandNames = stopErrandNames(stop.errands)}
                                 <li class="stop-pill" data-stop-key={stop.key} class:dragging={dragKey === stop.key} class:drop-target={dragKey !== null && overKey === stop.key && dragKey !== stop.key} class:return-pill={stop.returnVisit}>
                                     {@render stopDragHandle(stop, index)}
-                                    <span class="stop-pill-label" title={errandNames.length ? `${stop.name}: ${errandNames.join(' · ')}` : stop.name}><span class="stop-pill-name">{stop.name}</span>{#if errandNames.length}<span class="stop-pill-errands">{#each errandNames as name}<span class="stop-pill-dot" aria-hidden="true">·</span><span class="stop-pill-errand">{name}</span>{/each}</span>{/if}</span>
+                                    <span class="stop-pill-label" title={errandNames.length ? `${stop.name}: ${errandNames.join(' · ')}` : stop.name}><span class="stop-pill-name">{stop.name}</span>{#each errandNames as name}<span class="stop-pill-errand"><span aria-hidden="true"> · </span>{name}</span>{/each}</span>
                                     <small>{stop.errands.length ? `${groupErrands(stop.errands.map(errand => ({ errand }))).length} errand${groupErrands(stop.errands.map(errand => ({ errand }))).length === 1 ? '' : 's'}` : 'No errands'}</small>
                                     {#if stop.added}<button class="remove-stop" disabled={commitState.isHistorical} onclick={() => removeStop(stop.key)} aria-label={`Remove ${stop.name} from the trip`} title="Remove from the trip">×</button>{/if}
                                 </li>
@@ -904,16 +904,13 @@
     .rearrange-toggle.active { background: var(--accent); border-color: var(--accent); color: #fff; }
     .stop-pills { margin: .7rem 0 0; display: flex; flex-direction: column; gap: .4rem; }
     .stop-pills li + li { border-top: 0; }
-    .stop-pill { display: flex; align-items: center; gap: .4rem; min-height: 44px; padding: 0 .3rem 0 0; border: 1px solid var(--border); border-radius: 999px; background: var(--bg2); }
+    .stop-pill { display: flex; align-items: center; gap: .4rem; min-height: 44px; padding: .2rem .3rem .2rem 0; border: 1px solid var(--border); border-radius: 22px; background: var(--bg2); }
     .stop-pill.dragging { opacity: .5; }
     .stop-pill.drop-target { outline: 2px solid var(--accent); outline-offset: -2px; }
     .stop-pill.return-pill { border-color: #d97706; }
-    .stop-pill-label { flex: 1; min-width: 0; display: flex; align-items: baseline; overflow: hidden; white-space: nowrap; }
-    .stop-pill-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-    /* Fills the space left in the pill without widening it; each errand shrinks with its own ellipsis. */
-    .stop-pill-errands { flex: 1 1 0; min-width: 0; contain: inline-size; display: flex; align-items: baseline; overflow: hidden; color: var(--text2); font-size: .85em; }
-    .stop-pill-dot { flex-shrink: 0; padding: 0 .4em; }
-    .stop-pill-errand { flex: 0 1 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; }
+    /* Name then errands wrap onto at most two lines; anything past that scrolls inside the pill. */
+    .stop-pill-label { flex: 1; min-width: 0; line-height: 1.35; max-height: 2.7em; overflow-y: auto; overflow-wrap: anywhere; }
+    .stop-pill-errand { color: var(--text2); font-size: .85em; }
     .stop-pill small { flex-shrink: 0; }
     .remove-stop { flex-shrink: 0; width: 36px; height: 36px; padding: 0; border: 0; background: transparent; font-size: 1.3rem; }
     .visited-row { display: flex; align-items: center; gap: .6rem; padding: .5rem 0; }
