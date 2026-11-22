@@ -2,5 +2,6 @@
 export function importNameKey(name: string): string {
 	const trimmed = name.trim();
 	// Preserve inline tags, URL fragments, and names consisting only of tags.
-	return trimmed.replace(/(?:\s+#\w+)+$/, '').trimEnd() || trimmed;
+	// All-digit tokens like #1 are numbers, not tags, so they stay in the key.
+	return trimmed.replace(/(?:\s+#(?!\d+(?!\w))\w+)+$/, '').trimEnd() || trimmed;
 }

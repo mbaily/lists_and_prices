@@ -276,7 +276,7 @@
 
 	function insertEntityLink(type: 'item' | 'list', id: string, name: string) {
 		// Clean hashtags or existing brackets from name
-		const cleanName = name.replace(/#\w+/g, '').replace(/\[\[.*?\]\]/g, '').trim();
+		const cleanName = name.replace(/#(?!\d+(?!\w))\w+/g, '').replace(/\[\[.*?\]\]/g, '').trim();
 		const text = `[[${type}:${id}|${cleanName || id}]]`;
 		insertSnippet(text);
 		showLinkModal = false;

@@ -3,7 +3,11 @@
  * Tags are stored inline in item/list/folder names as #word tokens.
  */
 
-const TAG_RE = /(?<=^|\s)#(\w+)/g;
+/**
+ * A hashtag is # followed by word characters, except all-digit tokens like #1
+ * or #2026, which stay plain text so # can be used for numbers.
+ */
+const TAG_RE = /(?<=^|\s)#(?!\d+(?!\w))(\w+)/g;
 
 /** Extract all hashtag values (lowercase, without #) from a name string. */
 export function extractTags(name: string): string[] {
@@ -35,7 +39,7 @@ export type NameSegment = {
  * URLs are matched before # so a URL containing # isn't misread as a tag.
  */
 export function splitWithTags(name: string): NameSegment[] {
-	const combined = /\[\[(item|list|folder|wiki):([^\]]+)\]\]|https?:\/\/[^\s]+(?<![.,!?;:'")])|#\w+/g;
+	const combined = /\[\[(item|list|folder|wiki):([^\]]+)\]\]|https?:\/\/[^\s]+(?<![.,!?;:'")])|#(?!\d+(?!\w))\w+/g;
 	const result: NameSegment[] = [];
 	let last = 0;
 	let m: RegExpExecArray | null;

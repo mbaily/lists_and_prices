@@ -9,7 +9,7 @@ export function nearbyPillSegments(name: string, tags: readonly string[]): { tex
     const inline = new Set<string>();
     const segments: { text: string; matched: boolean }[] = [];
     let last = 0;
-    for (const match of name.matchAll(/(?<=^|\s)#\w+/g)) {
+    for (const match of name.matchAll(/(?<=^|\s)#(?!\d+(?!\w))\w+/g)) {
         const tag = normalizeLocationTag(match[0]);
         if (!matching.has(tag)) continue;
         if (match.index > last) segments.push({ text: name.slice(last, match.index), matched: false });
