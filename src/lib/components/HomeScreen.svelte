@@ -290,6 +290,14 @@
 
 	// ── Live data (re-read on every Yjs change) ─────────────────────────────────
 	// docState.version increments on every Yjs update, making these $derived re-run.
+	const listWikiPages = $derived.by(() => {
+		void docState.version;
+		try {
+			return new Set<string>(getDoc().getMap('wiki').keys());
+		} catch {
+			return new Set<string>();
+		}
+	});
 	let allFolders = $derived.by(() => {
 		if (!idbSynced.done) return [];
 		const t0 = performance.now();
@@ -2127,6 +2135,20 @@ ${bodyHtml}
 							{list.type === 'priced' ? '💰' : '📋'} {#each splitWithTags(list.name) as part}{#if part.type === 'tag'}<span class="tag-pill" role="button" style="--pill-color:{list.color}" onclick={(e) => { e.stopPropagation(); const t = part.value.slice(1).toLowerCase(); activeTagFilter = activeTagFilter === t ? null : t; }}>{part.value}</span>{:else}{part.value}{/if}{/each}
 						</button>
 					{/if}
+					{#if listWikiPages.has('list:' + list.id) && renamingId !== list.id}
+						<a
+							href={`#wiki:list:${encodeURI(list.id)}`}
+							class="list-wiki-badge"
+							onclick={(e) => {
+								if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+								e.preventDefault();
+								wikiInitialPage = `list:${list.id}`;
+								showWikiModal = true;
+							}}
+							title="Open list wiki page"
+							aria-label="Open list wiki page"
+						>📖</a>
+					{/if}
 					<button
 						class="fav-btn"
 						class:active={list.favourite}
@@ -2718,6 +2740,13 @@ ${bodyHtml}
 		color: var(--text);
 		cursor: pointer;
 		padding: 0;
+	}
+	.list-wiki-badge {
+		flex-shrink: 0;
+		font-size: 0.95rem;
+		padding: 0 0.25rem;
+		opacity: 0.85;
+		text-decoration: none;
 	}
 	.row-actions {
 		display: flex;
