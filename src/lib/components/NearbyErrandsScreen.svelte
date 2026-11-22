@@ -910,7 +910,7 @@
     .stop-pill.return-pill { border-color: #d97706; }
     .stop-pill-label { flex: 1; min-width: 0; display: flex; overflow: hidden; white-space: nowrap; }
     .stop-pill-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-    .stop-pill-errands { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text2); font-size: .85em; white-space: pre; }
+    .stop-pill-errands { flex: 1 1 0; min-width: 0; contain: inline-size; overflow: hidden; text-overflow: ellipsis; color: var(--text2); font-size: .85em; white-space: pre; }
     .stop-pill small { flex-shrink: 0; }
     .remove-stop { flex-shrink: 0; width: 36px; height: 36px; padding: 0; border: 0; background: transparent; font-size: 1.3rem; }
     .visited-row { display: flex; align-items: center; gap: .6rem; padding: .5rem 0; }
