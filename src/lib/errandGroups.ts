@@ -29,16 +29,13 @@ export function errandPreview(errands: readonly Errand[], limit: number): string
     return names.join(' · ') + (remaining > 0 ? ` · +${remaining} more` : '');
 }
 
-/** Shorten an errand name for a one-line stop pill: no hashtags, refs or URLs, first few words. */
-export function abbreviateErrand(name: string, maxWords = 3, maxChars = 18): string {
-    const words = name.replace(/\[\[[^\]]*\]\]|https?:\/\/\S+/g, ' ')
-        .split(/\s+/).filter(word => word && !/^#(?!\d+$)\w+$/.test(word));
-    let text = words.slice(0, maxWords).join(' ');
-    if (words.length > maxWords) text += '…';
-    return text.length > maxChars ? text.slice(0, maxChars - 1).trimEnd() + '…' : text;
+/** An errand name for a one-line stop pill: no hashtags, refs, URLs or line breaks. */
+export function cleanErrandName(name: string): string {
+    return name.replace(/\[\[[^\]]*\]\]|https?:\/\/\S+/g, ' ')
+        .split(/\s+/).filter(word => word && !/^#(?!\d+$)\w+$/.test(word)).join(' ');
 }
 
-/** Abbreviated, de-duplicated errand names joined by dots, for the rearrange-view stop pills. */
-export function stopErrandSummary(errands: readonly Errand[]): string {
-    return [...new Set(errands.map(errand => abbreviateErrand(errand.item.name)).filter(Boolean))].join(' · ');
+/** De-duplicated errand names for the rearrange-view stop pills; CSS shortens them to fit. */
+export function stopErrandNames(errands: readonly Errand[]): string[] {
+    return [...new Set(errands.map(errand => cleanErrandName(errand.item.name)).filter(Boolean))];
 }
