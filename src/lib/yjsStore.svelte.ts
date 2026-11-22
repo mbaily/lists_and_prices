@@ -13,6 +13,7 @@ import { observeNoteNames } from './noteText';
 import { encodeCommitState } from './commitSnapshot';
 import { NEARBY_CHECKLIST_MEMBERSHIP_ORIGIN, NEARBY_DAY_ORIGIN } from './nearbyChecklist';
 import { DOKUWIKI_EDITING_ORIGIN } from './dokuwikiWriter';
+import { ADD_MODE_ORIGIN } from './addMode';
 import { compactCache, maintainCache, type CacheCompaction } from './localCache';
 
 export type ItemType = 'plain' | 'priced';
@@ -74,7 +75,7 @@ export function initYjs(username: string, wsUrl: string) {
 	// tracked, nor are remote updates applied with a null origin.
 	_undoManager = new Y.UndoManager(doc, {
 		captureTimeout: 0,
-		captureTransaction: (transaction) => transaction.local && transaction.changed.size > 0 && transaction.origin !== NEARBY_CHECKLIST_MEMBERSHIP_ORIGIN && transaction.origin !== NEARBY_DAY_ORIGIN && transaction.origin !== DOKUWIKI_EDITING_ORIGIN
+		captureTransaction: (transaction) => transaction.local && transaction.changed.size > 0 && transaction.origin !== NEARBY_CHECKLIST_MEMBERSHIP_ORIGIN && transaction.origin !== NEARBY_DAY_ORIGIN && transaction.origin !== DOKUWIKI_EDITING_ORIGIN && transaction.origin !== ADD_MODE_ORIGIN
 	});
 	_stopNoteNames = observeNoteNames(doc);
 

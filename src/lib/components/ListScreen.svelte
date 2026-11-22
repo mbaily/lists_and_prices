@@ -12,6 +12,9 @@
 		createItemsBatch,
 		createItemsFromExport,
 		updateItem,
+		setItemCancelled,
+		readAddMode,
+		saveAddMode,
 		deleteItemCascade,
 		deleteItemsBatch,
 		setItemsChecked,
@@ -203,6 +206,8 @@
 	 *  checkbox, or the legacy checked flag if the folder has none configured. */
 	function toggleDone(item: Item) {
 		if (!canEditList) return;
+		// A cancelled todo reopens rather than becoming done.
+		if (item.cancelled) { setItemCancelled(item.id, false); return; }
 		if (folderCheckboxes.length > 0) {
 			toggleItemCheckbox(item, folderCheckboxes[folderCheckboxes.length - 1].id);
 		} else {
@@ -221,6 +226,7 @@
 		updateItem(item.id, { heading: true, checked: false, price: null, qty: null });
 	}
 	function doneLabel(item: Item): string {
+		if (item.cancelled) return '✕';
 		if (folderCheckboxes.length > 0) {
 			const names = folderCheckboxes.filter((c) => isChecked(item, c.id)).map((c) => c.name);
 			return names.length > 0 ? `✓(${names.join(',')})` : '';
@@ -584,15 +590,19 @@
 	let parentHereId = $state<string | null>(null);
 	const addParentId = $derived(newItemParentId ?? parentHereId);
 	const parentHereItem = $derived(items.find((item) => item.id === parentHereId) ?? null);
-	let newItemIsNote = $state(listMeta?.defaultIsNote ?? false);
-	// Folder is a third add mode. It is not saved as the list default.
+	// The add bar remembers todo, note or folder for the list's top level and for each folder inside it.
+	const savedAddMode = $derived.by(() => { void docState.version; return listExists ? readAddMode(listId, viewFolderId) : 'todo'; });
+	let newItemIsNote = $state(false);
 	let newItemIsFolder = $state(false);
 	const addingFolder = $derived(newItemIsFolder && addParentId === null);
 
+	function resetAddMode() {
+		newItemIsNote = savedAddMode === 'note';
+		newItemIsFolder = savedAddMode === 'folder';
+	}
+
 	$effect(() => {
-		if (newItemParentId === null) {
-			newItemIsNote = listMeta?.defaultIsNote ?? false;
-		}
+		if (newItemParentId === null) resetAddMode();
 	});
 
 	function focusInput() {
@@ -605,13 +615,14 @@
 		pricingItemId = null;
 		qtyItemId = null;
 		newItemParentId = null;
-		newItemIsNote = listMeta?.defaultIsNote ?? false;
+		resetAddMode();
 		parentHereId = item.id;
 		focusInput();
 	}
 
 	function cancelParentHere() {
 		parentHereId = null;
+		resetAddMode();
 	}
 
 	function toggleNoteTask(item: Item) {
@@ -620,7 +631,7 @@
 		if (!current || current.heading) return;
 		if (pricingItemId === current.id) { pricingItemId = null; priceBuffer = ''; }
 		if (qtyItemId === current.id) { qtyItemId = null; qtyBuffer = ''; }
-		updateItem(current.id, { note: !current.note, ...(current.note ? { fullScreen: false } : {}) });
+		updateItem(current.id, { note: !current.note, ...(current.note ? { fullScreen: false } : {}), ...(current.cancelled ? { cancelled: false } : {}) });
 	}
 
 	function getInfoPinMenuItem(item: Item): MenuItem {
@@ -629,7 +640,8 @@
 			submenu: [
 				{ label: 'ℹ️ Info', action: () => infoItem = item },
 				{ label: item.pinned ? '📍 Unpin' : '📍 Pin', action: () => { if (canEditList) updateItem(item.id, { pinned: !item.pinned }); } },
-				{ label: '📝 Note/Task', action: () => toggleNoteTask(item) }
+				{ label: '📝 Note/Task', action: () => toggleNoteTask(item) },
+				...(!item.note && !item.heading ? [{ label: item.cancelled ? '↩ Reopen' : '🚫 Cancel', action: () => { if (canEditList) setItemCancelled(item.id, !item.cancelled); } }] : [])
 			]
 		};
 	}
@@ -652,7 +664,7 @@
 		createItem(listId, universalValue.trim(), null, addParentId, newItemIsNote, pos, undefined, viewFolderId);
 		universalValue = '';
 		newItemParentId = null;
-		newItemIsNote = listMeta?.defaultIsNote ?? false;
+		resetAddMode();
 		focusInput();
 	}
 
@@ -682,6 +694,7 @@
 				} else if (item.checked) {
 					ex.checked = true;
 				}
+				if (item.cancelled) ex.cancelled = true;
 				if (item.heading) ex.heading = true;
 				if (item.note) ex.note = true;
 				if (item.pinned) ex.pinned = true;
@@ -852,7 +865,7 @@
 		pricingItemId = null;
 		qtyItemId = null;
 		newItemParentId = null;
-		newItemIsNote = listMeta?.defaultIsNote ?? false;
+		resetAddMode();
 		focusInput();
 	}
 
@@ -881,7 +894,7 @@
 		inputMode = 'add';
 		universalValue = '';
 		newItemParentId = null;
-		newItemIsNote = listMeta?.defaultIsNote ?? false;
+		resetAddMode();
 		universalInputEl?.blur();
 	}
 
@@ -2122,8 +2135,7 @@
 			universalValue = '';
 			newItemParentId = null;
 			parentHereId = null;
-			newItemIsNote = listMeta?.defaultIsNote ?? false;
-			newItemIsFolder = false;
+			resetAddMode();
 			folderMoveDestination = undefined;
 			pricingItemId = null;
 			priceBuffer = '';
@@ -2364,16 +2376,12 @@
 							// Todo → Note → Folder → Todo. Folders cannot be subtasks.
 							if (addParentId === null && newItemIsNote && !newItemIsFolder) {
 								newItemIsFolder = true;
-								focusInput();
-								return;
+							} else {
+								newItemIsNote = addingFolder ? false : !newItemIsNote;
+								newItemIsFolder = false;
 							}
-							newItemIsNote = newItemIsFolder ? false : !newItemIsNote;
-							newItemIsFolder = false;
-							if (newItemParentId === null) {
-								if (listMeta) {
-									updateList(listId, { defaultIsNote: newItemIsNote });
-								}
-							}
+							// Remember the choice for this list or folder; subtasks and Parent here do not change it.
+							if (addParentId === null && listMeta) saveAddMode(listId, viewFolderId, addingFolder ? 'folder' : newItemIsNote ? 'note' : 'todo');
 							focusInput();
 						}} aria-label={addingFolder ? 'Adding a folder. Switch to todo' : newItemIsNote ? (addParentId === null ? 'Adding a note. Switch to folder' : 'Adding a note. Switch to todo') : 'Adding a todo. Switch to note'} title="Switch between todo, note and folder">{addingFolder ? '📁' : newItemIsNote ? '📝' : '☑'}</button>
 					{/if}
@@ -2390,7 +2398,7 @@
 		{#if newItemParentId}
 				<div class="subtask-hint">
 					{newItemIsNote ? '📝 Subnote' : '➕ Subtask'} → <em>{items.find((i) => i.id === newItemParentId)?.name ?? '…'}</em>
-					<button type="button" onclick={() => { newItemParentId = null; newItemIsNote = listMeta?.defaultIsNote ?? false; universalValue = ''; }} aria-label="Cancel">✕</button>
+					<button type="button" onclick={() => { newItemParentId = null; resetAddMode(); universalValue = ''; }} aria-label="Cancel">✕</button>
 				</div>
 			{/if}
 		</div>
@@ -2590,7 +2598,7 @@
 						{/each}
 					</div>
 				{:else}
-					<button class="check-btn" style="cursor: default; opacity: 0.7" disabled>{item.checked ? '☑' : '☐'}</button>
+					<button class="check-btn" class:cancelled-check={item.cancelled} style="cursor: default; opacity: 0.7" disabled aria-label={item.cancelled ? 'Cancelled' : undefined}>{item.cancelled ? '☒' : item.checked ? '☑' : '☐'}</button>
 				{/if}
 			{:else if selectionMode}
 				<button
@@ -2599,6 +2607,13 @@
 					onclick={() => toggleSelectionItem(item.id)}
 					aria-label={selectedIds.has(item.id) ? 'Deselect' : 'Select'}
 				>{selectedIds.has(item.id) ? '◆' : '◇'}</button>
+			{:else if item.cancelled}
+				<button
+					class="check-btn cancelled-check"
+					onclick={() => { if (canEditList) setItemCancelled(item.id, false); }}
+					aria-label="Cancelled. Reopen"
+					title="Cancelled. Tap to reopen"
+				>☒</button>
 			{:else if folderCheckboxes.length > 0}
 				<div class="chip-row">
 					{#each folderCheckboxes as cb}
@@ -2721,6 +2736,7 @@
 				class:note={item.note}
 				class:priced-row={isPriced && !item.heading && !item.note}
 				class:checked={isDone(item)}
+				class:cancelled={!!item.cancelled}
 				class:selected={selectedIds.has(item.id)}
 				class:drag-source={touchDragParentKey === parentKey && sibIdx === touchDragFrom}
 				class:drag-above={touchDragParentKey === parentKey && touchDragOver === sibIdx && touchDragFrom !== null && touchDragFrom > sibIdx}
@@ -2936,7 +2952,7 @@
 				class:fab-right={settings.handedness !== 'right'}
 				class:fab-left={settings.handedness === 'right'}
 				aria-label="Add item"
-				onpointerdown={(e) => { e.preventDefault(); newItemParentId = null; newItemIsNote = listMeta?.defaultIsNote ?? false; cancelEdit(); focusInput(); }}
+				onpointerdown={(e) => { e.preventDefault(); newItemParentId = null; resetAddMode(); cancelEdit(); focusInput(); }}
 			>＋</button>
 		{/if}
 	{/if}
@@ -4287,6 +4303,8 @@
 		overflow-wrap: break-word;
 	}
 	.item-name.strikethrough { text-decoration: line-through; color: var(--text2); }
+	.item-row.cancelled .item-name { font-style: italic; opacity: 0.75; }
+	.check-btn.cancelled-check { color: var(--text2); }
 	.item-name.note-complete { color: var(--text2); }
 	.item-name.editing { color: var(--accent); font-style: italic; }
 	.item-name-text {

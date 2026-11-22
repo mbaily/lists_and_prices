@@ -430,3 +430,71 @@ test('remote changes, including note-name cache updates, never enter local undo'
 	b.store.getUndoManager().clear(); a.data.updateItem(id, { name: 'From peer' }); replicate(a, b);
 	assert.equal(b.store.getUndoCount(), 0); assert.equal(b.data.readItems(list)[0].name, 'From peer');
 });
+
+test('checking, unchecking or ticking a named checkbox reopens a cancelled todo', () => {
+	const app = createApp();
+	try {
+		const folder = app.data.createFolder('F', null);
+		const list = app.data.createList('L', folder, 'plain');
+		const id = app.data.createItem(list, 'Task');
+		const item = () => app.data.readItems(list).find((entry) => entry.id === id);
+		app.data.setItemCancelled(id, true);
+		app.data.updateItem(id, { checked: true });
+		assert.equal(item().cancelled, undefined);
+		assert.equal(item().checked, true);
+		app.data.setItemCancelled(id, true);
+		app.data.setItemCheckboxState(id, 'box', true);
+		assert.equal(item().cancelled, undefined);
+		app.data.setItemCancelled(id, true);
+		app.data.updateItem(id, { note: true, cancelled: false });
+		assert.equal(item().cancelled, undefined);
+		app.data.setItemCancelled(id, true);
+		assert.equal(item().cancelled, undefined, 'notes cannot be cancelled');
+	} finally { app.dispose(); }
+});
+
+test('cancelled todos survive backup and restore', () => {
+	const app = createApp();
+	try {
+		const list = app.data.createList('L', null, 'plain');
+		const id = app.data.createItem(list, 'Task');
+		app.data.setItemCancelled(id, true);
+		const backup = JSON.parse(JSON.stringify(app.data.exportBackup()));
+		app.data.setItemCancelled(id, false);
+		app.data.importBackup(backup, 'replace');
+		assert.equal(app.data.readItems(list).find((entry) => entry.id === id).cancelled, true);
+		assert.throws(() => app.data.importBackup({ ...backup, items: backup.items.map((entry) => ({ ...entry, cancelled: 'yes' })) }, 'replace'), /Invalid cancelled/);
+	} finally { app.dispose(); }
+});
+
+test('the add bar mode is remembered per list and per folder inside a list, outside undo', () => {
+	const app = createApp();
+	try {
+		const list = app.data.createList('L', null, 'plain');
+		const other = app.data.createList('Other', null, 'plain');
+		const outer = app.data.createListFolder(list, 'Outer', null);
+		const inner = app.data.createListFolder(list, 'Inner', outer);
+		assert.equal(app.data.readAddMode(list, null), 'todo');
+		app.store.getUndoManager().clear();
+		app.data.saveAddMode(list, null, 'note');
+		assert.equal(app.data.readAddMode(list, null), 'note');
+		assert.equal(app.data.readLists().find((entry) => entry.id === list).defaultIsNote, true, 'older versions still see note');
+		assert.equal(app.data.readAddMode(inner, null), 'todo', 'unknown list ids fall back to todo');
+		assert.equal(app.data.readAddMode(list, inner), 'note', 'a folder without its own mode uses the list');
+		app.data.saveAddMode(list, outer, 'folder');
+		assert.equal(app.data.readAddMode(list, outer), 'folder');
+		assert.equal(app.data.readAddMode(list, inner), 'folder', 'then its parent folder');
+		app.data.saveAddMode(list, inner, 'todo');
+		assert.equal(app.data.readAddMode(list, inner), 'todo');
+		assert.equal(app.data.readAddMode(list, null), 'note');
+		assert.equal(app.data.readAddMode(other, null), 'todo');
+		app.data.saveAddMode(other, outer, 'note');
+		assert.equal(app.data.readAddMode(list, outer), 'folder', 'a folder of another list is not changed');
+		assert.equal(app.store.getUndoManager().undoStack.length, 0, 'remembering the mode is not an undo step');
+		const backup = JSON.parse(JSON.stringify(app.data.exportBackup()));
+		app.data.saveAddMode(list, outer, 'todo');
+		app.data.importBackup(backup, 'replace');
+		assert.equal(app.data.readAddMode(list, outer), 'folder');
+		assert.throws(() => app.data.importBackup({ ...backup, listFolders: backup.listFolders.map((entry) => ({ ...entry, addMode: 'task' })) }, 'replace'), /Invalid add mode/);
+	} finally { app.dispose(); }
+});

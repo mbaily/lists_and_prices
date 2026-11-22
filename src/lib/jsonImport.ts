@@ -5,17 +5,17 @@ export const MAX_BACKUP_BYTES = 100 * 1024 * 1024;
 type RecordKind = 'folders' | 'favouriteFolders' | 'lists' | 'items' | 'listFolders' | 'clipboardItems' | 'sheets';
 const common = ['id', 'name', 'order', 'createdAt', 'updatedAt'];
 const archivable = ['color', 'favouriteOrder', 'favouriteParentId', 'done', 'favourite', 'archived', 'archivedPrevId', 'archivedNextId', 'filterView'];
-const itemFields = [...common, 'price', 'qty', 'checked', 'checks', 'checkedNames', 'heading', 'parentId', 'note', 'pinned', 'fullScreen', 'richText'];
+const itemFields = [...common, 'price', 'qty', 'checked', 'cancelled', 'checks', 'checkedNames', 'heading', 'parentId', 'note', 'pinned', 'fullScreen', 'richText'];
 const fields: Record<RecordKind, Set<string>> = {
 	folders: new Set([...common, ...archivable, 'parentId', 'foldersFirst', 'localNav', 'checkboxes', 'defaultItems']),
 	favouriteFolders: new Set(['id', 'name', 'parentId', 'order']),
-	lists: new Set([...common, ...archivable, 'folderId', 'type', 'defaultIsNote', 'journalMode']),
+	lists: new Set([...common, ...archivable, 'folderId', 'type', 'defaultIsNote', 'addMode', 'journalMode']),
 	items: new Set([...itemFields, 'listId', 'listFolderId']),
-	listFolders: new Set([...common, 'listId', 'parentId', 'filterView']),
+	listFolders: new Set([...common, 'listId', 'parentId', 'filterView', 'addMode']),
 	clipboardItems: new Set([...itemFields, 'folder']),
 	sheets: new Set([...common, 'folderId', 'cells'])
 };
-const booleanFields = ['done', 'favourite', 'archived', 'foldersFirst', 'localNav', 'defaultIsNote', 'journalMode', 'checked', 'heading', 'note', 'pinned', 'fullScreen', 'folder'];
+const booleanFields = ['done', 'favourite', 'archived', 'foldersFirst', 'localNav', 'defaultIsNote', 'journalMode', 'checked', 'cancelled', 'heading', 'note', 'pinned', 'fullScreen', 'folder'];
 const unsafeKeys = new Set(['__proto__', 'constructor', 'prototype']);
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -68,6 +68,7 @@ export function validateRecords(records: unknown, kind: RecordKind): asserts rec
 		if (record.color !== undefined && typeof record.color !== 'string') throw new Error('Invalid color.');
 		if (record.type !== undefined && !['plain', 'priced', 'divider'].includes(record.type as string)) throw new Error('Invalid list type.');
 		if (record.filterView !== undefined && !['all', 'unchecked', 'checked'].includes(record.filterView as string)) throw new Error('Invalid filter view.');
+		if (record.addMode !== undefined && !['todo', 'note', 'folder'].includes(record.addMode as string)) throw new Error('Invalid add mode.');
 		if (record.checks !== undefined && (!isRecord(record.checks) || Object.entries(record.checks).some(([id, state]) => !id.trim() || typeof state !== 'boolean'))) throw new Error('Invalid checkbox states.');
 		if (record.checkboxes !== undefined) {
 			const boxes = record.checkboxes;

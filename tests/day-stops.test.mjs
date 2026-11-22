@@ -15,23 +15,28 @@ function setup() {
     const plan = (locations, extra = {}) => {
         const errands = nearby.collectErrands(app.data.readAllItems(), app.data.readLists(), app.data.readFolders(), false, locations);
         const stops = nearby.nearbyStops(locations, null, 5, errands);
-        const saved = app.data.readNearbyDay(extra.today ?? '2026-11-22');
+        const saved = app.data.readNearbyDay();
         return day.planDayStops({ stops, errands, isLocationOptional: nearby.isLocationOptionalErrand,
-            places: app.data.readErrandPlaces(), visited: new Set(Object.keys(saved.visited)), order: saved.order, ...extra });
+            places: app.data.readErrandPlaces(), visits: saved.visited, order: saved.order, ...extra });
     };
-    return { app, list, plan };
+    /** Taps Visited on a planned stop: the place is ruled out for the errands shown there. */
+    const visit = (locations, key, extra = {}) => {
+        const stop = plan(locations, extra).stops.find(entry => entry.key === key);
+        app.data.markNearbyStopVisited(key, stop.name, stop.errands.map(errand => errand.item.id));
+    };
+    return { app, list, plan, visit };
 }
 
 test('visited places are only suggested again when nowhere else covers an errand', () => {
-    const { app, list, plan } = setup();
+    const { app, list, plan, visit } = setup();
     try {
         const milk = app.data.createItem(list, 'Milk #coles');
         const panadol = app.data.createItem(list, 'Panadol #chemist');
         const locations = [colesA, colesB, chemist];
         let result = plan(locations);
         assert.deepEqual(result.stops.map(stop => stop.key).sort(), ['chemist-a', 'coles-a']);
-        app.data.setNearbyStopVisited('coles-a', 'Coles A', true, '2026-11-22');
-        app.data.setNearbyStopVisited('chemist-a', 'Chemist A', true, '2026-11-22');
+        visit(locations, 'coles-a');
+        visit(locations, 'chemist-a');
         result = plan(locations);
         const coles = result.stops.find(stop => stop.errands.some(errand => errand.item.id === milk));
         assert.equal(coles.key, 'coles-b', 'unfinished milk moves to another Coles');
@@ -43,17 +48,59 @@ test('visited places are only suggested again when nowhere else covers an errand
     } finally { app.dispose(); }
 });
 
-test('the day plan resets on a new local date', () => {
+test('a visit only rules a place out for the errands open when you left', () => {
+    const { app, list, plan, visit } = setup();
+    try {
+        const milk = app.data.createItem(list, 'Milk #coles');
+        const locations = [colesA];
+        visit(locations, 'coles-a');
+        let result = plan(locations);
+        assert.equal(result.stops[0].returnVisit, true, 'milk can only go back to Coles A');
+        const bread = app.data.createItem(list, 'Bread #coles');
+        result = plan(locations);
+        assert.equal(result.stops.length, 1, 'new bread and return milk share one stop');
+        assert.equal(result.stops[0].returnVisit, false);
+        assert.deepEqual(result.stops[0].errands.map(errand => errand.item.id).sort(), [bread, milk].sort());
+        app.data.updateItem(milk, { checked: true });
+        assert.deepEqual(plan(locations).stops[0].errands.map(errand => errand.item.id), [bread]);
+    } finally { app.dispose(); }
+});
+
+test('visiting a return stop again gives up on its errands; undo and new trip bring them back', () => {
+    const { app, list, plan, visit } = setup();
+    try {
+        const panadol = app.data.createItem(list, 'Panadol #chemist');
+        const locations = [chemist];
+        visit(locations, 'chemist-a');
+        assert.equal(plan(locations).stops[0].returnVisit, true);
+        visit(locations, 'chemist-a');
+        let result = plan(locations);
+        assert.deepEqual(result.stops, []);
+        assert.deepEqual(result.unavailable.map(errand => errand.item.id), [panadol]);
+        app.data.clearNearbyStopVisit('chemist-a');
+        assert.equal(plan(locations).stops[0].returnVisit, false);
+        visit(locations, 'chemist-a');
+        app.data.saveNearbyDayOrder(['chemist-a']);
+        app.data.addNearbyDayStop({ key: 'place:mum', name: 'Mum' });
+        app.data.startNewNearbyTrip();
+        const trip = app.data.readNearbyDay();
+        assert.deepEqual([trip.visited, trip.order, trip.added], [{}, [], undefined]);
+        assert.ok(trip.startedAt);
+        assert.equal(plan(locations).stops[0].returnVisit, false);
+    } finally { app.dispose(); }
+});
+
+test('the trip has no day boundary; plans saved by older versions still reset once', () => {
     const { app } = setup();
     try {
-        app.data.setNearbyStopVisited('coles-a', 'Coles A', true, '2026-11-22');
-        app.data.saveNearbyDayOrder(['chemist-a', 'coles-a'], '2026-11-22');
-        assert.deepEqual(Object.keys(app.data.readNearbyDay('2026-11-22').visited), ['coles-a']);
-        assert.deepEqual(app.data.readNearbyDay('2026-11-22').order, ['chemist-a', 'coles-a']);
-        assert.deepEqual(app.data.readNearbyDay('2026-11-23'), { date: '2026-11-23', order: [], visited: {} });
-        app.data.setNearbyStopVisited('coles-b', 'Coles B', true, '2026-11-23');
-        assert.deepEqual(Object.keys(app.data.readNearbyDay('2026-11-23').visited), ['coles-b']);
-        assert.deepEqual(app.data.readNearbyDay('2026-11-23').order, []);
+        app.data.markNearbyStopVisited('coles-a', 'Coles A', ['x']);
+        app.data.saveNearbyDayOrder(['chemist-a', 'coles-a']);
+        assert.deepEqual(Object.keys(app.data.readNearbyDay('2030-01-01').visited), ['coles-a'], 'a later date changes nothing');
+        app.doc.getMap('nearby-day').set('day', { date: '2026-11-21', order: ['coles-a'], visited: { 'coles-a': { name: 'Coles A', visitedAt: new Date().toISOString() } } });
+        assert.deepEqual(app.data.readNearbyDay('2026-11-22'), { order: [], visited: {} });
+        assert.deepEqual(app.data.readNearbyDay('2026-11-21').order, ['coles-a']);
+        app.data.saveNearbyDayOrder(['chemist-a'], '2026-11-22');
+        assert.equal(app.data.readSavedNearbyDay().date, undefined, 'the first change drops the old date');
     } finally { app.dispose(); }
 });
 
@@ -73,7 +120,7 @@ test('dragged order wins and new stops go at the end', () => {
 });
 
 test('location-free errands wait for a place, then share a stop by place name', () => {
-    const { app, list, plan } = setup();
+    const { app, list, plan, visit } = setup();
     try {
         const cash = app.data.createItem(list, 'Cash #bank');
         const parcel = app.data.createItem(list, 'Return parcel #errand');
@@ -87,8 +134,12 @@ test('location-free errands wait for a place, then share a stop by place name', 
         assert.equal(result.stops.length, 1);
         assert.equal(result.stops[0].key, 'place:northland');
         assert.deepEqual(result.stops[0].errands.map(errand => errand.item.id), [cash, parcel]);
-        app.data.setNearbyStopVisited('place:northland', 'Northland', true, '2026-11-22');
+        visit([colesA], 'place:northland');
         assert.equal(plan([colesA]).stops[0].returnVisit, true);
+        const card = app.data.createItem(list, 'Card #errand');
+        app.data.setErrandPlace(card, 'Northland', 'errand');
+        assert.equal(plan([colesA]).stops[0].returnVisit, false, 'a new errand at a visited typed place is not a return visit');
+        app.data.deleteItem(card);
         app.data.setErrandPlace(cash, null);
         assert.deepEqual(plan([colesA]).needsPlace.map(errand => errand.item.id), [cash]);
     } finally { app.dispose(); }
@@ -118,26 +169,27 @@ test('day plan, places and history sync, back up, restore and are read-only in h
         const list = a.data.createList('Tasks', folder, 'plain');
         const cash = a.data.createItem(list, 'Cash #bank');
         merge(a.doc, b.doc);
-        const today = a.data.localDateKey();
-        a.data.setNearbyStopVisited('coles-a', 'Coles A', true);
+        a.data.markNearbyStopVisited('coles-a', 'Coles A', [cash]);
         a.data.setErrandPlace(cash, 'Northland', 'bank');
         merge(a.doc, b.doc);
-        assert.deepEqual(Object.keys(b.data.readNearbyDay(today).visited), ['coles-a']);
+        assert.deepEqual(b.data.readNearbyDay().visited['coles-a'].errandIds, [cash]);
         assert.equal(b.data.readErrandPlaces()[cash], 'Northland');
         const backup = JSON.parse(JSON.stringify(a.data.exportBackup()));
-        assert.equal(backup.nearbyDay.date, today);
+        assert.equal(backup.nearbyDay.date, undefined);
         assert.deepEqual(backup.errandPlaceHistory, { bank: ['Northland'] });
         a.store.createCommit('Plan');
         a.data.setErrandPlace(cash, null);
         a.store.viewCommit(a.store.readCommits()[0].id);
-        assert.throws(() => a.data.setNearbyStopVisited('x', 'X', true), /read-only/);
+        assert.throws(() => a.data.markNearbyStopVisited('x', 'X', []), /read-only/);
+        assert.throws(() => a.data.startNewNearbyTrip(), /read-only/);
         a.store.exitCommitView();
-        a.data.setNearbyStopVisited('coles-a', 'Coles A', false);
+        a.data.clearNearbyStopVisit('coles-a');
         a.data.importBackup(backup, 'replace');
         assert.equal(a.data.readErrandPlaces()[cash], 'Northland');
-        assert.deepEqual(Object.keys(a.data.readNearbyDay(today).visited), ['coles-a']);
+        assert.deepEqual(Object.keys(a.data.readNearbyDay().visited), ['coles-a']);
         for (const [key, value, message] of [
             ['nearbyDay', { date: 'today', order: [], visited: {} }, /Invalid nearby day plan/],
+            ['nearbyDay', { order: [], visited: { a: { name: 'A', visitedAt: new Date().toISOString(), errandIds: [1] } } }, /Invalid nearby day plan/],
             ['errandPlaces', { [cash]: '' }, /Invalid errand places/],
             ['errandPlaceHistory', { 'bad tag': ['x'] }, /Invalid errand place history/]
         ]) assert.throws(() => a.data.importBackup({ ...backup, [key]: value }, 'replace'), message);
@@ -145,7 +197,7 @@ test('day plan, places and history sync, back up, restore and are read-only in h
 });
 
 test('stops you add stay in the plan, take matching errands first and can be removed', () => {
-    const { app, list, plan } = setup();
+    const { app, list, plan, visit } = setup();
     try {
         const milk = app.data.createItem(list, 'Milk #coles');
         const locations = [colesA, colesB, chemist];
@@ -163,13 +215,14 @@ test('stops you add stay in the plan, take matching errands first and can be rem
         assert.ok(result.stops.every(stop => stop.added));
         app.data.addNearbyDayStop({ key: 'place:mum', name: 'Mum' }, [], '2026-11-22');
         assert.equal(app.data.readNearbyDay('2026-11-22').added.length, 3, 'adding twice changes nothing');
-        app.data.setNearbyStopVisited('chemist-a', 'Chemist A', true, '2026-11-22');
-        assert.ok(!plan(locations, { added: added() }).stops.some(stop => stop.key === 'chemist-a'));
+        visit(locations, 'chemist-a', { added: added() });
+        assert.ok(!plan(locations, { added: added() }).stops.some(stop => stop.key === 'chemist-a'), 'a visited added stop with nothing new to do drops out');
         app.data.removeNearbyDayStop('coles-b', '2026-11-22');
         result = plan(locations, { added: added() });
         assert.ok(result.stops.some(stop => stop.key === 'coles-a' && !stop.added));
         assert.ok(!result.stops.some(stop => stop.key === 'coles-b'));
-        assert.equal(app.data.readNearbyDay('2026-11-23').added, undefined, 'added stops reset with the day');
+        app.data.startNewNearbyTrip();
+        assert.equal(app.data.readNearbyDay().added, undefined, 'added stops reset with a new trip');
     } finally { app.dispose(); }
 });
 
@@ -179,7 +232,7 @@ test('day plan and place changes stay out of undo, so undo still reverts the las
         const cash = app.data.createItem(list, 'Cash #bank');
         app.store.getUndoManager().clear();
         app.data.updateItem(cash, { name: 'Cash $50 #bank' });
-        app.data.setNearbyStopVisited('coles-a', 'Coles A', true);
+        app.data.markNearbyStopVisited('coles-a', 'Coles A', [cash]);
         app.data.saveNearbyDayOrder(['coles-a', 'chemist-a']);
         app.data.addNearbyDayStop({ key: 'place:mum', name: 'Mum' }, ['coles-a']);
         app.data.setErrandPlace(cash, 'Northland', 'bank');

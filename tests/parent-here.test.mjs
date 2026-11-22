@@ -11,14 +11,15 @@ function parentProbe() {
 		parentHereId: null, newItemParentId: null, newItemIsNote: false,
 		editingId: null, pricingItemId: null, qtyItemId: null, infoItem: null, priceBuffer: '', qtyBuffer: '',
 		universalInputEl: null, settings: { addItemPosition: 'top', parentHerePosition: 'bottom' }, focusInput() {},
-		createItem: app.data.createItem, updateItem: app.data.updateItem, readItems: app.data.readItems,
+		createItem: app.data.createItem, updateItem: app.data.updateItem, readItems: app.data.readItems, setItemCancelled: app.data.setItemCancelled,
+		newItemIsFolder: false, get savedAddMode() { return app.data.readAddMode(listId, null); },
 		get listMeta() { return app.data.readLists().find((list) => list.id === listId); },
 		get addParentId() { return this.newItemParentId ?? this.parentHereId; },
 		// The list root view, adding todos and notes rather than folders.
 		addingFolder: false, viewFolderId: null, listFoldersById: new Map()
 	};
 	const source = componentFunctions('src/lib/components/ListScreen.svelte', [
-		'setParentHere', 'cancelParentHere', 'getInfoPinMenuItem', 'toggleNoteTask', 'addItem',
+		'resetAddMode', 'setParentHere', 'cancelParentHere', 'getInfoPinMenuItem', 'toggleNoteTask', 'addItem',
 		'startEditName', 'submitEditName', 'cancelEdit'
 	]);
 	const handlers = new Function('state', `with (state) { ${transpile(source)}; return {
@@ -108,7 +109,7 @@ test('Info & Pin opens item info and toggles Pin/Unpin through the submenu', () 
 		const id = p.app.data.createItem(p.listId, 'Task');
 		const menu = p.handlers.getInfoPinMenuItem(p.item(id));
 		assert.equal(menu.action, undefined);
-		assert.deepEqual(menu.submenu.map((item) => item.label), ['ℹ️ Info', '📍 Pin', '📝 Note/Task']);
+		assert.deepEqual(menu.submenu.map((item) => item.label), ['ℹ️ Info', '📍 Pin', '📝 Note/Task', '🚫 Cancel']);
 		menu.submenu[0].action();
 		assert.equal(p.state.infoItem.id, id);
 		menu.submenu[1].action();
@@ -172,4 +173,26 @@ test('Note/Task conversion keeps rich text, task details, children and Parent he
 		p.add('After conversion');
 		assert.equal(d.readItems(p.listId).find((item) => item.name === 'After conversion').parentId, id);
 	} finally { p.app.dispose(); }
+});
+
+test('Info & Pin cancels and reopens a todo; notes and read-only lists cannot be cancelled', () => {
+	const p = parentProbe();
+	try {
+		const id = p.app.data.createItem(p.listId, 'Task');
+		const note = p.app.data.createItem(p.listId, 'Note', null, null, true);
+		const cancel = () => p.handlers.getInfoPinMenuItem(p.item(id)).submenu.find((entry) => /Cancel|Reopen/.test(entry.label));
+		assert.equal(p.handlers.getInfoPinMenuItem(p.item(note)).submenu.some((entry) => /Cancel/.test(entry.label)), false);
+		cancel().action();
+		assert.equal(p.item(id).cancelled, true);
+		assert.equal(p.app.data.isItemDone(p.item(id), null), true, 'a cancelled todo counts as closed');
+		assert.equal(cancel().label, '↩ Reopen');
+		cancel().action();
+		assert.equal(p.item(id).cancelled, undefined);
+		assert.equal(p.app.data.isItemDone(p.item(id), null), false);
+		p.state.canEditList = false;
+		cancel().action();
+		assert.equal(p.item(id).cancelled, undefined);
+	} finally {
+		p.app.dispose();
+	}
 });

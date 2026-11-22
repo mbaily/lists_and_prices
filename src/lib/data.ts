@@ -16,6 +16,7 @@ import { readReportAssignments, restoreReportAssignments } from './reportAssignm
 import { validateLocations, normalizeLocationTag, type RetailLocation } from './retailLocations';
 import { isStartingLocation, type StartingLocation } from './startingLocation';
 import { defaultHotSuburbIds, isHotSuburbIds } from './hotSuburbs';
+import { ADD_MODE_ORIGIN, isAddMode, type AddMode } from './addMode';
 import { checklistFingerprint, isNearbyChecklistState, NEARBY_CHECKLIST_MEMBERSHIP_ORIGIN, NEARBY_DAY_ORIGIN, type NearbyChecklistState } from './nearbyChecklist';
 import { importNameKey } from './importText';
 import { isIncludedErrandId } from './includeEntries';
@@ -377,6 +378,8 @@ export interface ListMeta {
 	updatedAt: string | null;
 	filterView: FilterView;
 	defaultIsNote?: boolean;
+	/** Remembered add bar mode at the list's top level. Older data only has defaultIsNote. */
+	addMode?: AddMode;
 	journalMode?: boolean;
 }
 
@@ -404,6 +407,7 @@ function yMapToList(m: Y.Map<unknown>): ListMeta {
 		updatedAt: (m.get('updatedAt') as string | null) ?? null,
 		filterView: (m.get('filterView') as FilterView) ?? 'all',
 		defaultIsNote: (m.get('defaultIsNote') as boolean) ?? false,
+		...(isAddMode(m.get('addMode')) ? { addMode: m.get('addMode') as AddMode } : {}),
 		journalMode: (m.get('journalMode') as boolean) ?? false
 	};
 }
@@ -517,6 +521,8 @@ export interface ListFolder {
 	name: string;
 	order: number;
 	filterView: FilterView;
+	/** Remembered add bar mode inside this folder. */
+	addMode?: AddMode;
 	createdAt: string | null;
 	updatedAt: string | null;
 }
@@ -534,6 +540,7 @@ export function readListFolders(listId?: string): ListFolder[] {
 			name: record.get('name') as string,
 			order: (record.get('order') as number | undefined) ?? 0,
 			filterView: (record.get('filterView') as FilterView | undefined) ?? 'all',
+			...(isAddMode(record.get('addMode')) ? { addMode: record.get('addMode') as AddMode } : {}),
 			createdAt: (record.get('createdAt') as string | undefined) ?? null,
 			updatedAt: (record.get('updatedAt') as string | undefined) ?? null
 		});
@@ -581,6 +588,36 @@ export function updateListFolder(id: string, patch: Partial<Pick<ListFolder, 'na
 	});
 }
 
+/**
+ * The add bar mode for a list's top level (`listFolderId` null) or a folder inside it.
+ * A folder without its own mode uses its parent folder's, then the list's.
+ */
+export function readAddMode(listId: string, listFolderId: string | null): AddMode {
+	const folders = new Map(readListFolders(listId).map(folder => [folder.id, folder]));
+	const seen = new Set<string>();
+	for (let id = listFolderId; id && !seen.has(id); id = folders.get(id)?.parentId ?? null) {
+		seen.add(id);
+		const mode = folders.get(id)?.addMode;
+		if (mode) return mode;
+	}
+	const list = findYMap(getLists(getDoc()), listId);
+	const saved = list?.get('addMode');
+	return isAddMode(saved) ? saved : list?.get('defaultIsNote') === true ? 'note' : 'todo';
+}
+
+/** Remembers the add bar mode for a list's top level or one of its folders. Not part of undo. */
+export function saveAddMode(listId: string, listFolderId: string | null, mode: AddMode): void {
+	if (!isAddMode(mode)) throw new Error('Invalid add mode.');
+	const doc = getMutableDoc();
+	const record = listFolderId ? findYMap(getListFolders(doc), listFolderId) : findYMap(getLists(doc), listId);
+	if (!record || (listFolderId && record.get('listId') !== listId) || record.get('addMode') === mode) return;
+	doc.transact(() => {
+		record.set('addMode', mode);
+		// Older versions only know todo or note for the whole list.
+		if (!listFolderId && mode !== 'folder') record.set('defaultIsNote', mode === 'note');
+	}, ADD_MODE_ORIGIN);
+}
+
 function deleteListFolderRecords(doc: Y.Doc, ids: Set<string>) {
 	const records = getListFolders(doc);
 	const entries = records.toArray();
@@ -609,6 +646,8 @@ export interface Item {
 	price: number | null;
 	qty: number | null;
 	checked: boolean;
+	/** A todo you decided not to do. It counts as closed, like done, but shows as cancelled. */
+	cancelled?: boolean;
 	order: number;
 	heading: boolean;
 	parentId: string | null;
@@ -684,6 +723,7 @@ function yMapToItem(m: Y.Map<unknown>): Item {
 		price: (m.get('price') as number | null) ?? null,
 		qty: (m.get('qty') as number | null) ?? null,
 		checked: (m.get('checked') as boolean) ?? false,
+		...(m.get('cancelled') === true ? { cancelled: true } : {}),
 		order: (m.get('order') as number) ?? 0,
 		heading: (m.get('heading') as boolean) ?? false,
 		parentId: (m.get('parentId') as string | null) ?? null,
@@ -743,6 +783,8 @@ export function updateItem(id: string, patch: Partial<Omit<Item, 'id' | 'listId'
 	if (!m) return;
 	const changes = Object.entries(patch).filter(([key, value]) =>
 		key === 'name' ? readItemName(doc, m) !== value : m.get(key) !== value);
+	// Checking or unchecking a cancelled todo reopens it.
+	if (patch.checked !== undefined && patch.cancelled === undefined && m.get('cancelled') === true) changes.push(['cancelled', false]);
 	if (changes.length === 0) return;
 	// Bootstrap legacy text separately so undoing the edit never removes its base.
 	if (changes.some(([key]) => key === 'name')) getItemText(doc, id);
@@ -765,6 +807,8 @@ export function setItemCheckboxState(itemId: string, checkboxId: string, value: 
 		const m = findYMap(getItems(doc), itemId);
 		if (!m) return;
 		m.set(`chk_${checkboxId}`, value);
+		// Ticking a named checkbox on a cancelled todo reopens it.
+		if (m.get('cancelled') === true) m.set('cancelled', false);
 		m.set('updatedAt', new Date().toISOString());
 	});
 }
@@ -778,6 +822,7 @@ export function clearItemCheckboxes(itemIds: string[], checkboxIds: string[]): v
 			const m = findYMap(getItems(doc), itemId);
 			if (!m) continue;
 			for (const cid of checkboxIds) m.set(`chk_${cid}`, false);
+			if (m.get('cancelled') === true) m.set('cancelled', false);
 			m.set('updatedAt', new Date().toISOString());
 		}
 	});
@@ -786,7 +831,20 @@ export function clearItemCheckboxes(itemIds: string[], checkboxIds: string[]): v
 /** Whether an item counts as "done". For folders with named checkboxes
  *  configured, that's whether the LAST configured checkbox is checked;
  *  otherwise falls back to the legacy single `checked` boolean. */
+/** Cancels a todo (it counts as closed) or reopens it. Notes and headings cannot be cancelled. */
+export function setItemCancelled(id: string, cancelled: boolean): void {
+	const doc = getMutableDoc();
+	const m = findYMap(getItems(doc), id);
+	if (!m || m.get('note') === true || m.get('heading') === true) return;
+	if ((m.get('cancelled') === true) === cancelled) return;
+	doc.transact(() => {
+		m.set('cancelled', cancelled);
+		m.set('updatedAt', new Date().toISOString());
+	});
+}
+
 export function isItemDone(item: Item, folder: Folder | null | undefined): boolean {
+	if (item.cancelled) return true;
 	const boxes = folder?.checkboxes;
 	if (boxes && boxes.length > 0) {
 		return !!item.checks[boxes[boxes.length - 1].id];
@@ -836,6 +894,7 @@ export interface ExportedItem {
 	price?: number | null;
 	qty?: number | null;
 	checked?: boolean;
+	cancelled?: boolean;
 	/** Names (not ids) of named checkboxes checked on this item — portable
 	 *  across devices/folders since checkbox ids aren't meaningful outside
 	 *  their originating folder. Only present when the source folder had
@@ -908,6 +967,7 @@ export function createItemsFromExport(listId: string, exportedItems: ExportedIte
 			const patch: Partial<Omit<Item, 'id' | 'listId' | 'createdAt' | 'updatedAt' | 'checks'>> = {};
 			if (ex.qty != null) patch.qty = ex.qty;
 			if (ex.checked) patch.checked = true;
+			if (ex.cancelled) patch.cancelled = true;
 			if (ex.heading) patch.heading = true;
 			if (ex.pinned) patch.pinned = true;
 			if (ex.fullScreen) patch.fullScreen = true;
@@ -1935,47 +1995,70 @@ export function setErrandItemPaused(id: string, paused: boolean): void {
 	else items.delete(id);
 }
 
-// ─── Nearby day plan ─────────────────────────────────────────────────────────
-// Today's stop order and visited stops. A plan from an earlier local date reads
-// as empty, and the first change today replaces it.
+// ─── Nearby trip plan ────────────────────────────────────────────────────────
+// The current trip: stop order, stops you added and places you visited. It has
+// no time basis: it lasts until you start a new trip. A visit rules a place out
+// only for the errands that were still open when you left it.
+// Plans saved before v0.0.124 carry a `date`; one from an earlier date reads as
+// empty, as it did when plans reset at midnight.
 
-export interface NearbyDayVisit { name: string; visitedAt: string }
+export interface NearbyDayVisit {
+	name: string;
+	visitedAt: string;
+	/** Errands still open when you left. The place is ruled out for these. */
+	errandIds?: string[];
+	/** Errands you tried here again on a return visit; nowhere is left for them. */
+	exhaustedIds?: string[];
+}
 /** A stop you added yourself: a saved or catalogue location, or a typed place name. */
 export interface NearbyDayAdded { key: string; name: string; locationId?: string }
-export interface NearbyDay { date: string; order: string[]; visited: Record<string, NearbyDayVisit>; added?: NearbyDayAdded[] }
+export interface NearbyDay { date?: string; startedAt?: string; order: string[]; visited: Record<string, NearbyDayVisit>; added?: NearbyDayAdded[] }
 
 export function localDateKey(date = new Date()): string {
 	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
+const isIdList = (value: unknown) => value === undefined || (Array.isArray(value) && value.every(id => typeof id === 'string' && !!id));
+
 export function isNearbyDay(value: unknown): value is NearbyDay {
 	if (!isRecord(value)) return false;
 	const day = value as unknown as NearbyDay;
-	return typeof day.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day.date)
+	return (day.date === undefined || (typeof day.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day.date)))
+		&& (day.startedAt === undefined || (typeof day.startedAt === 'string' && Number.isFinite(Date.parse(day.startedAt))))
 		&& Array.isArray(day.order) && day.order.every(key => typeof key === 'string' && !!key)
 		&& isRecord(day.visited) && Object.entries(day.visited).every(([key, visit]) => !!key && isRecord(visit)
-			&& typeof visit.name === 'string' && typeof visit.visitedAt === 'string' && Number.isFinite(Date.parse(visit.visitedAt)))
+			&& typeof visit.name === 'string' && typeof visit.visitedAt === 'string' && Number.isFinite(Date.parse(visit.visitedAt))
+			&& isIdList(visit.errandIds) && isIdList(visit.exhaustedIds))
 		&& (day.added === undefined || (Array.isArray(day.added) && day.added.every(stop => isRecord(stop) && typeof stop.key === 'string' && !!stop.key
 			&& typeof stop.name === 'string' && !!stop.name.trim() && (stop.locationId === undefined || (typeof stop.locationId === 'string' && !!stop.locationId)))));
 }
 
 function copyNearbyDay(day: NearbyDay): NearbyDay {
-	return { date: day.date, order: [...day.order], visited: Object.fromEntries(Object.entries(day.visited).map(([key, visit]) => [key, { ...visit }])),
+	return { ...(day.date ? { date: day.date } : {}), ...(day.startedAt ? { startedAt: day.startedAt } : {}), order: [...day.order],
+		visited: Object.fromEntries(Object.entries(day.visited).map(([key, visit]) => [key, {
+			name: visit.name, visitedAt: visit.visitedAt,
+			...(visit.errandIds ? { errandIds: [...visit.errandIds] } : {}),
+			...(visit.exhaustedIds ? { exhaustedIds: [...visit.exhaustedIds] } : {})
+		}])),
 		...(day.added ? { added: day.added.map(stop => ({ ...stop })) } : {}) };
 }
 
-/** The stored plan regardless of its date, for backups. */
+/** The stored plan as saved, for backups. */
 export function readSavedNearbyDay(): NearbyDay | null {
 	const day = getDoc().getMap('nearby-day').get('day');
 	return isNearbyDay(day) ? copyNearbyDay(day) : null;
 }
 
+/** The current trip. `today` only matters for plans saved by older versions. */
 export function readNearbyDay(today = localDateKey()): NearbyDay {
 	const day = getDoc().getMap('nearby-day').get('day');
-	return isNearbyDay(day) && day.date === today ? copyNearbyDay(day) : { date: today, order: [], visited: {} };
+	if (!isNearbyDay(day) || (day.date !== undefined && day.date !== today)) return { order: [], visited: {} };
+	const trip = copyNearbyDay(day);
+	delete trip.date;
+	return trip;
 }
 
-function updateNearbyDay(change: (day: NearbyDay) => void, today: string): void {
+function updateNearbyDay(change: (day: NearbyDay) => void, today = localDateKey()): void {
 	const doc = getMutableDoc();
 	const day = readNearbyDay(today);
 	change(day);
@@ -1991,7 +2074,7 @@ export function saveNearbyDayOrder(order: string[], today = localDateKey()): voi
 	}, today);
 }
 
-/** Adds a stop to today's plan at the end of the order. Adding it again changes nothing. */
+/** Adds a stop to the trip at the end of the order. Adding it again changes nothing. */
 export function addNearbyDayStop(stop: NearbyDayAdded, currentOrder: readonly string[] = [], today = localDateKey()): void {
 	const name = stop?.name?.replace(/\s+/g, ' ').trim();
 	if (!stop || typeof stop.key !== 'string' || !stop.key || !name) throw new Error('Invalid stop.');
@@ -2013,12 +2096,38 @@ export function removeNearbyDayStop(key: string, today = localDateKey()): void {
 	}, today);
 }
 
-export function setNearbyStopVisited(key: string, name: string, visited: boolean, today = localDateKey()): void {
+const cleanIds = (ids: readonly string[]) => [...new Set(ids.filter(id => typeof id === 'string' && !!id))];
+
+/**
+ * Marks a place visited. `errandIds` are the errands still open as you leave; the
+ * place is ruled out for them. An errand that was already ruled out here (you came
+ * back for it and still could not finish it) is given up on for this trip.
+ */
+export function markNearbyStopVisited(key: string, name: string, errandIds: readonly string[], today = localDateKey()): void {
 	if (typeof key !== 'string' || !key) throw new Error('Invalid stop.');
 	updateNearbyDay(day => {
-		if (visited) day.visited[key] = { name: name.trim() || key, visitedAt: new Date().toISOString() };
-		else delete day.visited[key];
+		const previous = day.visited[key];
+		const ids = cleanIds(errandIds);
+		const before = new Set(previous?.errandIds ?? []);
+		const visit: NearbyDayVisit = { name: name.trim() || previous?.name || key, visitedAt: new Date().toISOString() };
+		const ruledOut = cleanIds([...before, ...ids]);
+		const exhausted = cleanIds([...(previous?.exhaustedIds ?? []), ...ids.filter(id => before.has(id))]);
+		if (ruledOut.length) visit.errandIds = ruledOut;
+		if (exhausted.length) visit.exhaustedIds = exhausted;
+		day.visited[key] = visit;
 	}, today);
+}
+
+/** Undoes a visit: the place is suggested again for every errand. */
+export function clearNearbyStopVisit(key: string, today = localDateKey()): void {
+	if (typeof key !== 'string' || !key) throw new Error('Invalid stop.');
+	updateNearbyDay(day => { delete day.visited[key]; }, today);
+}
+
+/** Starts a new trip: clears visits, stops you added and the dragged order. */
+export function startNewNearbyTrip(): void {
+	const doc = getMutableDoc();
+	doc.transact(() => doc.getMap('nearby-day').set('day', { startedAt: new Date().toISOString(), order: [], visited: {} } satisfies NearbyDay), NEARBY_DAY_ORIGIN);
 }
 
 // ─── Places chosen for location-free errands ─────────────────────────────────

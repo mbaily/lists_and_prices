@@ -9,6 +9,6 @@ It records where the Nearby errands / Today's stops gap analysis stopped (2026-1
   - B: concurrent day-plan edits can be lost
   - C: Alternatives drop places after adding a stop
   - D: Nearby forgets Rearrange and scroll position after returning from a list
-- **E–I are open decisions waiting for the user.**
+- **E, F and I are open decisions waiting for the user** (G and H were settled in v0.0.124 by Trip stops).
 
 Delete this file once that work is done.

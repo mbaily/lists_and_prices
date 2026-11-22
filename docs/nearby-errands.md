@@ -225,30 +225,47 @@ A location supporting `coles` or `woolworths` also supports `supermarket`
 automatically. Other supermarkets can support `supermarket` explicitly. Kmart
 supports `kmart`; it is not a supermarket.
 
-## Today's stops
+## Trip stops
 
-**Today's stops** plans the day so you go to each place only once if you can
-help it. The plan is live: it updates as errands change. It is kept per local
-day (`nearby-day` in Yjs) and resets at local midnight, syncs across devices and is
-included in backups.
+**Trip stops** (called Today's stops before v0.0.124) plans a trip so you go to
+each place only once if you can help it. The plan is live: it updates as errands
+change. It is kept as one trip (`nearby-day` in Yjs), syncs across devices and is
+included in backups. It has **no time basis**: nothing resets at midnight or on a
+timer. Only your actions change it.
 
 - **Order** is yours. Drag a stop's handle; new stops go at the end. The app
   does not calculate a route or sort by distance.
-- **Visited ✓** marks a place visited today. It is not suggested again today
-  unless nowhere else covers an errand, when it returns marked as a return
-  visit. Unfinished errands from a visited place move to another matching place.
+- **Visited ✓** records the errands still open at that place as you leave
+  (`errandIds` on the visit). The place is ruled out only for those errands, so
+  they move to another matching place and new errands can still go there.
+- **Return visits.** If nowhere else covers a ruled-out errand, the place comes
+  back in orange. Its button reads **Visited again ✓**: tapping it with the same
+  errands still open records them in `exhaustedIds`, and they move to
+  Unavailable for the rest of the trip.
+- **A visit stops mattering** once its errands are ticked, cancelled, paused,
+  dismissed or given another place. The visit stays listed under **Visited this
+  trip** (with "Nothing left from this visit") until a new trip.
+- **Undo** beside a visit removes it, so the place is suggested again for every
+  errand. **New trip** clears visits, added stops and the dragged order.
+- Each visit shows how long ago it was (a time today, "yesterday" or "N days
+  ago"). This is display only: the planner never reads it.
 - **Rearrange** shows one line per stop and **Add a location**, which puts any
-  catalogue shop, saved location or typed place name into today's plan. A shop
-  you add takes the errands it can cover first, even outside the radius.
+  catalogue shop, saved location or typed place name into the trip. A shop
+  you add takes the errands it can cover first, even outside the radius. An added
+  place you visited drops out unless it has errands you have not tried there.
 - **Choose a place** lists location-free errands (`#errand`, `#bank`, and any
   added location-free hashtags) that still need a place. When the hashtag is
   inherited from a list name (e.g. `Shopping #shopping`), each task gets its own
   picker, plus **All at…** on the list heading.
 
+Plans saved before v0.0.124 carry a `date`. One from an earlier date reads as
+empty, as it did when plans reset at midnight; the first change drops the date.
+Their visits have no `errandIds`, so they rule nothing out.
+
 Visited, stop order, added stops, chosen places and place history are written
 with the `NEARBY_DAY_ORIGIN` transaction origin, so they stay out of the undo
 history and Undo keeps reverting list edits. When the distance filter is on but
-no starting point is chosen, Today's stops still shows added and typed places.
+no starting point is chosen, Trip stops still shows added and typed places.
 
 The logic is in `src/lib/dayStops.ts` (`planDayStops`).
 

@@ -25,6 +25,16 @@ place, stop cards, Rearrange, Visited today), Alternatives, Paused errands, the
   and place history now use the `NEARBY_DAY_ORIGIN` transaction origin and are
   excluded from undo, so Undo always reverts the last list edit.
 
+## Changed in v0.0.124
+
+Today's stops became **Trip stops** with no time basis (see
+[nearby-errands.md](nearby-errands.md#trip-stops)). Visits rule a place out
+only for the errands open when you left; New trip replaces the midnight reset.
+This settles **G** (nothing is per day any more) and **H** (Visited again ✓ on
+a return visit moves its errands to Unavailable). The "day boundary is local
+midnight" minor item no longer applies. B still applies: the trip is still one
+Yjs value.
+
 ## Next to fix (agreed in principle, not started)
 
 - **A. Merge restore overwrites today's plan.** `importBackup(…, 'merge')`
@@ -46,9 +56,9 @@ place, stop cards, Rearrange, Visited today), Alternatives, Paused errands, the
   marked Visited and ignore typed places. *Leaning: make pills follow Today's stops.*
 - **F. No tick boxes on stop cards.** Completing an errand needs Matched tasks.
   *Leaning: add tick boxes to stop cards.*
-- **G. Typed places persist across days.** The day plan resets at midnight, but
+- ~~**G. Typed places persist across days.**~~ Settled in v0.0.124. The day plan resets at midnight, but
   an errand's typed place stays until changed. *Leaning: keep; document it.*
-- **H. A return visit can't be dismissed for today.** A visited place that is
+- ~~**H. A return visit can't be dismissed for today.**~~ Settled in v0.0.124. A visited place that is
   the only match stays as a return visit. *Leaning: add a "Not today" action.*
 - **I. Notes never complete.** A note with a place hashtag keeps generating a
   stop every day until dismissed (pre-existing behaviour). *Leaning: leave.*

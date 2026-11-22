@@ -193,7 +193,7 @@ test(`${tag} reminders enter the checklist without locations and stay out of mis
         assert.ok(withDistantTask.findIndex(row => row.errand.item.id === bank) < withDistantTask.findIndex(row => row.errand.item.id === other));
         assert.equal(nearbyIds.has(bank), true);
         const day = app.load('src/lib/dayStops.ts');
-        const planFor = (stops) => day.planDayStops({ stops, errands, isLocationOptional: nearby.isLocationOptionalErrand, places: {}, visited: new Set(), order: [] });
+        const planFor = (stops) => day.planDayStops({ stops, errands, isLocationOptional: nearby.isLocationOptionalErrand, places: {}, visits: {}, order: [] });
         const unplaced = planFor([]);
         assert.ok(!unplaced.unavailable.some(errand => errand.item.id === bank));
         assert.ok(unplaced.needsPlace.some(errand => errand.item.id === bank), 'location-free reminders wait for you to choose a place');

@@ -8,7 +8,7 @@
     import { readLocationOptionalTags, setLocationOptionalTag } from '$lib/data';
     import { addNearbyDayStop, removeNearbyDayStop } from '$lib/data';
     import AddStopPicker from './AddStopPicker.svelte';
-    import { localDateKey, readNearbyDay, saveNearbyDayOrder, setNearbyStopVisited, readErrandPlaces, setErrandPlace, readErrandPlaceHistory, forgetErrandPlace } from '$lib/data';
+    import { readNearbyDay, saveNearbyDayOrder, markNearbyStopVisited, clearNearbyStopVisit, startNewNearbyTrip, readErrandPlaces, setErrandPlace, readErrandPlaceHistory, forgetErrandPlace } from '$lib/data';
     import { planDayStops, type DayStop } from '$lib/dayStops';
     import ErrandPlacePicker from './ErrandPlacePicker.svelte';
     import { groupErrands, errandPreview } from '$lib/errandGroups';
@@ -192,17 +192,16 @@
     const visibleNearbyPills = $derived(showHashtagGrouping ? filterNearbyPillsByTag(nearbyPills, activeNearbyTag) : nearbyPills);
     const nearbyIds = $derived(new Set(nearbyTaskPills(stops, errands).map(pill => pill.errand.item.id)));
     const locationIds = $derived(new Set(stops.flatMap(stop => stop.errands.map(errand => errand.item.id))));
-    // Today's plan rolls over at local midnight; check the date once a minute.
-    let today = $state(localDateKey());
-    $effect(() => {
-        const timer = setInterval(() => { const now = localDateKey(); if (now !== today) today = now; }, 60_000);
-        return () => clearInterval(timer);
-    });
-    const nearbyDay = $derived.by(() => { void docState.version; return readNearbyDay(today); });
+    // The trip has no time basis: it lasts until you start a new one.
+    const nearbyDay = $derived.by(() => { void docState.version; return readNearbyDay(); });
     const errandPlaces = $derived.by(() => { void docState.version; return readErrandPlaces(); });
     const placeHistory = $derived.by(() => { void docState.version; return readErrandPlaceHistory(); });
     const visitedKeys = $derived(new Set(Object.keys(nearbyDay.visited)));
-    const visitedToday = $derived(Object.entries(nearbyDay.visited).sort(([, a], [, b]) => a.visitedAt.localeCompare(b.visitedAt)));
+    const openErrandIds = $derived(new Set(errands.map(errand => errand.item.id)));
+    /** Visits this trip, oldest first, with the errands still open that each one ruled out. */
+    const tripVisits = $derived(Object.entries(nearbyDay.visited)
+        .sort(([, a], [, b]) => a.visitedAt.localeCompare(b.visitedAt))
+        .map(([key, visit]) => ({ key, visit, notDone: (visit.errandIds ?? []).filter(id => openErrandIds.has(id)).length })));
     const locationById = $derived(new Map(locations.map(location => [location.id, location])));
     const addedStops = $derived((nearbyDay.added ?? []).map(stop => {
         const location = stop.locationId ? locationById.get(stop.locationId) ?? null : null;
@@ -215,16 +214,16 @@
             ? nearbyStops([stop.location], null, radius, errands).map(found => ({ ...found, distanceKm: stop.distanceKm })) : []);
         return [...stops, ...extra];
     });
-    const dayPlan = $derived(planDayStops({ stops: stopsForDay, errands, isLocationOptional: isLocationOptionalErrand, places: errandPlaces, visited: visitedKeys, order: nearbyDay.order, added: addedStops }));
+    const dayPlan = $derived(planDayStops({ stops: stopsForDay, errands, isLocationOptional: isLocationOptionalErrand, places: errandPlaces, visits: nearbyDay.visited, order: nearbyDay.order, added: addedStops }));
     let rearrangeView = $state(false);
     /** The distance filter is on but no starting point is chosen yet. */
     const needsOrigin = $derived(locationFilterEnabled && !origin);
     const dayStopKeys = $derived(new Set([...dayPlan.stops.map(stop => stop.key), ...visitedKeys]));
     function addStop(stop: { key: string; name: string; locationId?: string }) {
-        if (!commitState.isHistorical) addNearbyDayStop(stop, dayPlan.stops.map(planned => planned.key), today);
+        if (!commitState.isHistorical) addNearbyDayStop(stop, dayPlan.stops.map(planned => planned.key));
     }
     function removeStop(key: string) {
-        if (!commitState.isHistorical) removeNearbyDayStop(key, today);
+        if (!commitState.isHistorical) removeNearbyDayStop(key);
     }
     let mainEl = $state<HTMLElement>();
     const plannedIds = $derived(new Set(dayPlan.stops.flatMap(stop => stop.errands.map(errand => errand.item.id))));
@@ -242,8 +241,22 @@
     function forgetPlace(tag: string, place: string) {
         if (!commitState.isHistorical) forgetErrandPlace(tag, place);
     }
-    function setVisited(key: string, name: string, visited: boolean) {
-        if (!commitState.isHistorical) setNearbyStopVisited(key, name, visited, today);
+    function markVisited(stop: DayStop) {
+        if (!commitState.isHistorical) markNearbyStopVisited(stop.key, stop.name, stop.errands.map(errand => errand.item.id));
+    }
+    function undoVisit(key: string) {
+        if (!commitState.isHistorical) clearNearbyStopVisit(key);
+    }
+    function newTrip() {
+        if (commitState.isHistorical) return;
+        if (confirm('Start a new trip? This clears visited places, stops you added and your stop order.')) startNewNearbyTrip();
+    }
+    /** How long ago, for display only: the plan never acts on it. */
+    function visitAge(iso: string): string {
+        const when = new Date(iso);
+        const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(when).setHours(0, 0, 0, 0)) / 86_400_000);
+        if (days <= 0) return when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        return days === 1 ? 'yesterday' : `${days} days ago`;
     }
     function placeDirections(name: string) {
         return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(name)}`;
@@ -276,7 +289,7 @@
         if (from < 0 || to < 0 || from >= keys.length || to >= keys.length || from === to || commitState.isHistorical) return;
         const [key] = keys.splice(from, 1);
         keys.splice(to, 0, key);
-        saveNearbyDayOrder(keys, today);
+        saveNearbyDayOrder(keys);
     }
     function finishStopDrag(event: PointerEvent) {
         if (event.pointerId !== dragPointer) return;
@@ -454,12 +467,12 @@
                             {#if stop.location}
                                 {#if stop.distanceKm !== null || stop.location.address}<p>{#if stop.distanceKm !== null}{distanceLabel(stop.distanceKm)} away{stop.location.address ? ' · ' : ''}{/if}{stop.location.address ?? ''}</p>{/if}{#if stop.location.coordinateAccuracy === 'shopping-centre'}<HelpText label="Help with shopping centre coordinates"><p>Directions use the shopping centre location.</p></HelpText>{:else if stop.location.coordinateAccuracy === 'suburb'}<HelpText label="Help with approximate suburb coordinates"><p>Approximate suburb location. Check the destination before travelling.</p></HelpText>{/if}
                             {:else}<p>Your chosen place</p>{/if}
-                            {#if stop.returnVisit}<p class="return-visit">Already visited today. Nowhere else covers these errands.</p>{/if}
+                            {#if stop.returnVisit}<p class="return-visit">Already visited this trip. Nowhere else covers these errands. Tap Visited again if you still can’t finish them, and they move to Unavailable.</p>{/if}
                         </div>
                         <div class="stop-actions">
                             <a href={stop.location ? directions(stop.location) : placeDirections(stop.name)} target="_blank" rel="noopener noreferrer">{stop.location ? 'Directions' : 'Map'} ↗</a>
-                            <button class="visited-btn" disabled={commitState.isHistorical} onclick={() => setVisited(stop.key, stop.name, true)} title="Mark this place visited today">Visited ✓</button>
-                            {#if stop.added}<button class="visited-btn" disabled={commitState.isHistorical} onclick={() => removeStop(stop.key)} title="Remove this stop you added from today">Remove</button>{/if}
+                            <button class="visited-btn" disabled={commitState.isHistorical} onclick={() => markVisited(stop)} title={stop.returnVisit ? 'Mark visited again: errands still open here move to Unavailable' : 'Mark this place visited: errands still open move to another place'}>{stop.returnVisit ? 'Visited again ✓' : 'Visited ✓'}</button>
+                            {#if stop.added}<button class="visited-btn" disabled={commitState.isHistorical} onclick={() => removeStop(stop.key)} title="Remove this stop you added from the trip">Remove</button>{/if}
                         </div>
                     </div>
                     <p class="match-count">{groupErrands(stop.errands.map(errand => ({ errand }))).length} errands · {stop.errands.length} tasks</p>
@@ -482,7 +495,7 @@
         <button class="header-icon" onclick={() => mainEl?.scrollTo({ top: 0, behavior: 'smooth' })} aria-label="Scroll to top" title="Scroll to top">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14" /><path d="M12 20V9" /><path d="m6.5 14.5 5.5-5.5 5.5 5.5" /></svg>
         </button>
-        <button class="header-icon" onclick={scrollToTodaysStops} aria-label="Today’s stops" title="Today’s stops">
+        <button class="header-icon" onclick={scrollToTodaysStops} aria-label="Trip stops" title="Trip stops">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4" /><path d="M5 4h11l-2 3.5 2 3.5H5" /><circle cx="17" cy="18" r="2" /><path d="M9 18h6" /></svg>
         </button>
         <button class="header-icon" onclick={() => showLocations = !showLocations} aria-label={showLocations ? 'Errands' : 'Locations'} title={showLocations ? 'Errands' : 'Locations'}>
@@ -623,7 +636,7 @@
                         {#each group.rows as row (row.errand.item.id)}
                             <li class="checklist-row" class:completed={row.done}>
                                 {#if row.errand.inclusion}<span class="note-mark" aria-label={`${row.errand.inclusion.type === 'calendar' ? 'Calendar' : 'Bills'} inclusion`} title="Manage this entry in Simple Todo">↗</span>{:else if row.errand.item.note}<span class="note-mark" aria-label="Note">📝</span>{:else}<input type="checkbox" checked={row.done} disabled={commitState.isHistorical} aria-label={`Completed: ${row.errand.item.name}`} onchange={(event) => setTaskDone(row.errand.item.id, event.currentTarget.checked)} />{/if}
-                                <button class="errand" onclick={() => openErrand(row.errand)}><span>{row.errand.item.name}</span><small>{errandLocation(row.errand)}{row.errand.inclusion ? ' · ' + (row.errand.inclusion.type === 'calendar' ? 'Calendar' : 'Bills') : row.errand.item.note ? ' · Note' : ''}</small>{#if !row.done && isLocationOptionalErrand(row.errand) && !locationIds.has(row.errand.item.id)}<small>{errandPlaces[row.errand.item.id] ? `At ${errandPlaces[row.errand.item.id]}` : `${locationOptionalTag(row.errand) === 'bank' ? 'Choose a bank or ATM' : 'Choose a place'} under Today’s stops.`}</small>{:else if !row.done && (origin || !locationFilterEnabled) && !nearbyIds.has(row.errand.item.id)}<small>{locationFilterEnabled && supportedIds.has(row.errand.item.id) ? `No match within ${radius} km.` : 'No matching location in the database.'}</small>{/if}</button>
+                                <button class="errand" onclick={() => openErrand(row.errand)}><span>{row.errand.item.name}</span><small>{errandLocation(row.errand)}{row.errand.inclusion ? ' · ' + (row.errand.inclusion.type === 'calendar' ? 'Calendar' : 'Bills') : row.errand.item.note ? ' · Note' : ''}</small>{#if !row.done && isLocationOptionalErrand(row.errand) && !locationIds.has(row.errand.item.id)}<small>{errandPlaces[row.errand.item.id] ? `At ${errandPlaces[row.errand.item.id]}` : `${locationOptionalTag(row.errand) === 'bank' ? 'Choose a bank or ATM' : 'Choose a place'} under Trip stops.`}</small>{:else if !row.done && (origin || !locationFilterEnabled) && !nearbyIds.has(row.errand.item.id)}<small>{locationFilterEnabled && supportedIds.has(row.errand.item.id) ? `No match within ${radius} km.` : 'No matching location in the database.'}</small>{/if}</button>
                                 {#if !row.done}<button class="pause-task" disabled={commitState.isHistorical} onclick={() => pauseItem(row.errand.item.id, true)} aria-label={`Pause ${row.errand.item.name}`} title="Pause this errand"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></svg></button>{/if}
                                 <button class="dismiss-task" disabled={commitState.isHistorical} onclick={() => dismissTask(row.errand.item.id)} aria-label={`Dismiss from errands: ${row.errand.item.name}`} title="Dismiss from errands">×</button>
                             </li>
@@ -636,7 +649,7 @@
                 <p class="empty">Choose No filter to see matching errands at any distance, or use your location or a starting-point pill to see nearby errands. Places you add and places you type for location-free errands still appear below.</p>
             {/if}
                 <section class="suggestions" aria-labelledby="suggested-stops-heading" bind:this={todaysStopsEl}>
-                    <div class="day-heading"><h2 id="suggested-stops-heading">Today’s stops</h2>
+                    <div class="day-heading"><h2 id="suggested-stops-heading">Trip stops</h2>
                         <button class="rearrange-toggle" class:active={rearrangeView} aria-pressed={rearrangeView} onclick={() => rearrangeView = !rearrangeView}
                             title={rearrangeView ? 'Show full stop details' : 'Rearrange view: one line per stop, and add locations'}>
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4 5 7l3 3" /><path d="M5 7h14" /><path d="m16 14 3 3-3 3" /><path d="M19 17H5" /></svg>
@@ -644,7 +657,7 @@
                         </button>
                     </div>
                     <p class="coverage" aria-live="polite">{coveredCount} of {errandGroupsAll.length} errand{errandGroupsAll.length === 1 ? '' : 's'} covered by {dayPlan.stops.length} stop{dayPlan.stops.length === 1 ? '' : 's'} {needsOrigin ? 'until you choose a starting point' : locationFilterEnabled ? `within ${radius} km` : 'without a distance limit'}.</p>
-                    <HelpText label="Help with today’s stops"><p class="hint">A short set of places covering your errands, so you go to each place only once today. Drag a stop’s handle to put stops in the order you’ll visit them. Tap Visited when you leave a place: it won’t be suggested again today unless nowhere else covers an errand, and errands you didn’t finish move to another matching place. For #errand, #bank and other location-free errands, type where you’ll do them; places you used before for the same hashtag are suggested. The plan updates live, starts fresh each day and syncs across your devices.</p></HelpText>
+                    <HelpText label="Help with trip stops"><p class="hint">A short set of places covering your errands, so you go to each place only once. Drag a stop’s handle to put stops in the order you’ll visit them. Tap Visited when you leave a place: errands you didn’t finish there move to another matching place, and the place is only suggested again for them if nowhere else covers them (shown in orange). Tap Visited again on an orange stop if you still couldn’t finish, and those errands move to Unavailable. New errands can still go to a place you visited. For #errand, #bank and other location-free errands, type where you’ll do them; places you used before for the same hashtag are suggested. The trip has no time limit: tap New trip when you want a fresh start. The plan updates live and syncs across your devices.</p></HelpText>
                     {#if errands.length === 0}<p class="empty">{pausedErrands.length ? 'Your remaining errands are paused.' : 'Add location hashtags to an unchecked todo, note or list name to find places to go.'}</p>{/if}
                     {#if needsPlaceGroups.length}
                         <div class="needs-place">
@@ -682,7 +695,7 @@
                                     {@render stopDragHandle(stop, index)}
                                     <span class="stop-pill-name" title={stop.name}>{stop.name}</span>
                                     <small>{stop.errands.length ? `${groupErrands(stop.errands.map(errand => ({ errand }))).length} errand${groupErrands(stop.errands.map(errand => ({ errand }))).length === 1 ? '' : 's'}` : 'No errands'}</small>
-                                    {#if stop.added}<button class="remove-stop" disabled={commitState.isHistorical} onclick={() => removeStop(stop.key)} aria-label={`Remove ${stop.name} from today`} title="Remove from today">×</button>{/if}
+                                    {#if stop.added}<button class="remove-stop" disabled={commitState.isHistorical} onclick={() => removeStop(stop.key)} aria-label={`Remove ${stop.name} from the trip`} title="Remove from the trip">×</button>{/if}
                                 </li>
                             {:else}<li class="hint">No stops yet. Add a location below.</li>{/each}
                         </ul>
@@ -705,20 +718,21 @@
                             {/each}</ul>
                         </div>
                     {/if}
-                    {#if visitedToday.length}
+                    {#if tripVisits.length || (nearbyDay.added ?? []).length || nearbyDay.order.length}
                         <div class="visited-today">
-                            <h3>Visited today ({visitedToday.length})</h3>
-                            <ul>{#each visitedToday as [key, visit] (key)}
-                                <li class="visited-row"><span>✓ {visit.name}</span><small>{new Date(visit.visitedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</small>
-                                    <button disabled={commitState.isHistorical} onclick={() => setVisited(key, visit.name, false)} aria-label={`Mark ${visit.name} not visited`}>Undo</button></li>
-                            {/each}</ul>
+                            <div class="visited-heading"><h3>Visited this trip ({tripVisits.length})</h3>
+                                <button class="new-trip" disabled={commitState.isHistorical} onclick={newTrip} title="Clear visited places, added stops and stop order">New trip</button></div>
+                            <ul>{#each tripVisits as { key, visit, notDone } (key)}
+                                <li class="visited-row"><span>✓ {visit.name}<small class="visited-detail">{notDone ? `${notDone} errand${notDone === 1 ? '' : 's'} not done here` : 'Nothing left from this visit'}</small></span><small>{visitAge(visit.visitedAt)}</small>
+                                    <button disabled={commitState.isHistorical} onclick={() => undoVisit(key)} aria-label={`Mark ${visit.name} not visited`} title="Suggest this place again for every errand">Undo</button></li>
+                            {:else}<li class="hint">No places visited yet.</li>{/each}</ul>
                         </div>
                     {/if}
                 </section>
                 {#if dayPlan.alternatives.length}
                     <details class="alternatives" bind:open={showAlternatives}>
                         <summary>Alternatives ({dayPlan.alternatives.length} other locations)</summary>
-                        <HelpText label="Help with alternative stops"><p class="hint">Other shops matching your items, nearest first when using a starting point, or alphabetically with No filter. These offer alternatives to today’s stops.</p></HelpText>
+                        <HelpText label="Help with alternative stops"><p class="hint">Other shops matching your items, nearest first when using a starting point, or alphabetically with No filter. These offer alternatives to your trip stops.</p></HelpText>
                         {#if showAlternatives}{#each dayPlan.alternatives as stop (stop.location.id)}{@render stopCard(stop)}{/each}{/if}
                     </details>
                 {/if}
@@ -898,6 +912,9 @@
     .remove-stop { flex-shrink: 0; width: 36px; height: 36px; padding: 0; border: 0; background: transparent; font-size: 1.3rem; }
     .visited-row { display: flex; align-items: center; gap: .6rem; padding: .5rem 0; }
     .visited-row span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .visited-detail { display: block; }
+    .visited-heading { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+    .new-trip { padding: .4rem .7rem; min-height: 40px; flex-shrink: 0; }
     .visited-row button { padding: .4rem .7rem; }
     .tag-list { display: flex; flex-wrap: wrap; gap: .5rem; }
     .tag-list li { border: 0; }

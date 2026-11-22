@@ -2,7 +2,7 @@ import { digest } from 'lib0/hash/sha256';
 
 export interface NearbyChecklistState { fingerprint: string; dismissed: boolean }
 export const NEARBY_CHECKLIST_MEMBERSHIP_ORIGIN = Symbol('nearby-checklist-membership');
-/** Today's stops (visited, order, added stops) and chosen errand places stay out of undo. */
+/** Trip stops (visited, order, added stops) and chosen errand places stay out of undo. */
 export const NEARBY_DAY_ORIGIN = Symbol('nearby-day');
 
 export function isNearbyChecklistState(value: unknown): value is NearbyChecklistState {

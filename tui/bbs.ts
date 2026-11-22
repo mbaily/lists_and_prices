@@ -216,7 +216,7 @@ async function viewList(listId: string, allLists: ListMap[]) {
 			print('  (Empty list)');
 		} else {
 			for (const { key, item } of keyed) {
-				const checked = item.get('checked') ? '[x]' : '[ ]';
+				const checked = item.get('cancelled') === true ? '[-]' : item.get('checked') ? '[x]' : '[ ]';
 				const name = item.get('name') as string;
 				const price = item.get('price');
 				const qty = item.get('qty');
@@ -272,7 +272,9 @@ async function viewList(listId: string, allLists: ListMap[]) {
 			const match = keyed.find((x) => x.key === k.toLowerCase());
 			if (match) {
 				const current = match.item.get('checked') as boolean;
-				match.item.set('checked', !current);
+				// Toggling a cancelled todo reopens it.
+				if (match.item.get('cancelled') === true) { match.item.set('cancelled', false); match.item.set('checked', false); }
+				else match.item.set('checked', !current);
 				print(`  Toggled "${match.item.get('name')}"`);
 			} else {
 				print('  ! Not found.');
