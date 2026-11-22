@@ -2198,7 +2198,8 @@
 		const btn = mobileHomeBtnEl;
 		if (btn && btn.getClientRects().length > 0) {
 			const offset = btn.getBoundingClientRect().left - headerEl.getBoundingClientRect().left;
-			headerEl.scrollLeft = Math.max(0, headerEl.scrollLeft + offset);
+			// Leave a small gap so the button isn't flush against the screen edge.
+			headerEl.scrollLeft = Math.max(0, headerEl.scrollLeft + offset - 3);
 		} else {
 			headerEl.scrollLeft = headerEl.scrollWidth;
 		}
