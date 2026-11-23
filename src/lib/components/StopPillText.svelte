@@ -2,11 +2,18 @@
     import { onDestroy, tick } from 'svelte';
     import { fitErrandTexts } from '$lib/fitErrands';
     import { fitTwoLines } from '$lib/twoLineScroll';
+    import type { StopPillErrand } from '$lib/errandGroups';
+    import type { Errand } from '$lib/nearbyErrands';
 
-    let { name, count, errands }: { name: string; count: number; errands: string[] } = $props();
+    let { name, count, errands, onOpenErrand }: {
+        name: string;
+        count: number;
+        errands: readonly StopPillErrand[];
+        onOpenErrand?: (errand: Errand) => void;
+    } = $props();
 
     const countLabel = $derived(count ? `${count} errand${count === 1 ? '' : 's'}` : 'No errands');
-    let shown = $state<string[]>([]);
+    let shown = $state<{ text: string; entry: StopPillErrand }[]>([]);
     let box: HTMLElement | undefined = $state();
     let lastWidth = 0;
     let run = 0;
@@ -32,7 +39,8 @@
      */
     async function fit() {
         const current = ++run;
-        shown = errands;
+        const names = errands.map(entry => entry.name);
+        shown = errands.map(entry => ({ text: entry.name, entry }));
         await tick();
         const text = box?.firstElementChild as HTMLElement | null;
         const errandElement = box?.querySelector('.stop-pill-errand');
@@ -49,8 +57,9 @@
                 + measurer(box.querySelector('.stop-pill-count')!)(String(count));
             const minWidth = parseFloat(getComputedStyle(errandElement).fontSize) * 4.5;
             for (let factor = .97; factor > .5; factor -= .05) {
-                const budget = 2 * width * factor - fixed - errands.length * dot;
-                shown = fitErrandTexts(errands, budget, measureErrand, minWidth);
+                const budget = 2 * width * factor - fixed - names.length * dot;
+                const fitted = fitErrandTexts(names, budget, measureErrand, minWidth);
+                shown = errands.map((entry, index) => ({ text: fitted[index] ?? entry.name, entry }));
                 await tick();
                 if (current !== run) return;
                 if (fitsTwoLines()) break;
@@ -75,7 +84,7 @@
     onDestroy(() => { run++; });
 </script>
 
-<span class="stop-pill-label" bind:this={box} title={`${name} · ${countLabel}${errands.map(errand => ` · ${errand}`).join('')}`}><span class="stop-pill-text"><span class="stop-pill-name">{name}</span><span class="stop-pill-dot" aria-hidden="true">•</span><small class="stop-pill-count" aria-label={countLabel}>{count}</small>{#each shown as errand}<span class="stop-pill-dot" aria-hidden="true">•</span><wbr><span class="stop-pill-errand">{errand}</span>{/each}</span></span>
+<span class="stop-pill-label" bind:this={box} title={`${name} · ${countLabel}${errands.map(entry => ` · ${entry.name}`).join('')}`}><span class="stop-pill-text"><span class="stop-pill-name">{name}</span><span class="stop-pill-dot" aria-hidden="true">•</span><small class="stop-pill-count" aria-label={countLabel}>{count}</small>{#each shown as item}<span class="stop-pill-dot" aria-hidden="true">•</span><wbr>{#if onOpenErrand}<button type="button" class="stop-pill-errand stop-pill-errand-link" title={`${item.entry.errand.list.name}: ${item.entry.name}`} onclick={() => onOpenErrand(item.entry.errand)}>{item.text}</button>{:else}<span class="stop-pill-errand">{item.text}</span>{/if}{/each}</span></span>
 
 <style>
     /* One text (name, count, errands) over at most two lines; long errands share the space evenly, and the rest scrolls sideways. */
@@ -84,6 +93,9 @@
     .stop-pill-text { display: block; line-height: 1.35; }
     .stop-pill-count { color: var(--text2); white-space: nowrap; }
     .stop-pill-errand { color: var(--text2); font-size: .85em; }
+    .stop-pill-errand-link { display: inline; padding: 0; margin: 0; border: 0; background: transparent; font: inherit; font-size: .85em; line-height: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; text-align: left; cursor: pointer; }
+    .stop-pill-errand-link:hover { opacity: .85; }
+    .stop-pill-errand-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
     /* Fixed rem sizes keep the gap either side of every dot the same. */
     .stop-pill-dot { padding: 0 .45rem; font-size: 1rem; color: var(--text); }
 </style>

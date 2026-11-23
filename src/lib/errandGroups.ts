@@ -35,7 +35,25 @@ export function cleanErrandName(name: string): string {
         .split(/\s+/).filter(word => word && !/^#(?!\d+$)\w+$/.test(word)).join(' ');
 }
 
+export interface StopPillErrand {
+    name: string;
+    errand: Errand;
+}
+
+/** De-duplicated errand names with their first matching errand for rearrange-view stop pills. */
+export function stopPillErrands(errands: readonly Errand[]): StopPillErrand[] {
+    const seen = new Set<string>();
+    const entries: StopPillErrand[] = [];
+    for (const errand of errands) {
+        const name = cleanErrandName(errand.item.name);
+        if (!name || seen.has(name)) continue;
+        seen.add(name);
+        entries.push({ name, errand });
+    }
+    return entries;
+}
+
 /** De-duplicated errand names for the rearrange-view stop pills; CSS shortens them to fit. */
 export function stopErrandNames(errands: readonly Errand[]): string[] {
-    return [...new Set(errands.map(errand => cleanErrandName(errand.item.name)).filter(Boolean))];
+    return stopPillErrands(errands).map(entry => entry.name);
 }

@@ -12,7 +12,7 @@
     import { readNearbyDay, saveNearbyDayOrder, markNearbyStopVisited, clearNearbyStopVisit, startNewNearbyTrip, readErrandPlaces, setErrandPlace, readErrandPlaceHistory, forgetErrandPlace } from '$lib/data';
     import { planDayStops, type DayStop } from '$lib/dayStops';
     import ErrandPlacePicker from './ErrandPlacePicker.svelte';
-    import { groupErrands, errandPreview, stopErrandNames } from '$lib/errandGroups';
+    import { groupErrands, errandPreview, stopPillErrands } from '$lib/errandGroups';
     import { docState, commitState } from '$lib/yjsStore.svelte';
     import { updateList, readFolders, readLists, readAllItems, readListFolders, readCustomLocations, saveCustomLocation, deleteCustomLocation, readStartingLocation, saveStartingLocation, readNearbyLocationFilterEnabled, saveNearbyLocationFilterEnabled, readHotSuburbIds, saveHotSuburbIds, readNearbyPreviewLimit, saveNearbyPreviewLimit, isItemDone, readNearbyChecklist, nearbyItemFingerprint, rememberNearbyChecklist, dismissNearbyChecklist, setNearbyTodoDone, readPausedErrandTags, setErrandTagPaused, readPausedErrandItemIds, setErrandItemPaused } from '$lib/data';
     import { collectErrands, nearbyStops, isErrandPaused, isLocationOptionalErrand, locationOptionalTag, type NearbyStop, type Errand } from '$lib/nearbyErrands';
@@ -692,11 +692,11 @@
                     {#if rearrangeView}
                         <ul class="stop-pills" bind:this={dayStopList}>
                             {#each dayPlan.stops as stop, index (stop.key)}
-                                {@const errandNames = stopErrandNames(stop.errands)}
+                                {@const pillErrands = stopPillErrands(stop.errands)}
                                 {@const errandCount = groupErrands(stop.errands.map(errand => ({ errand }))).length}
                                 <li class="stop-pill" data-stop-key={stop.key} class:dragging={dragKey === stop.key} class:drop-target={dragKey !== null && overKey === stop.key && dragKey !== stop.key} class:return-pill={stop.returnVisit}>
                                     {@render stopDragHandle(stop, index)}
-                                    <StopPillText name={stop.name} count={errandCount} errands={errandNames} />
+                                    <StopPillText name={stop.name} count={errandCount} errands={pillErrands} onOpenErrand={openErrand} />
                                     {#if stop.added}<button class="remove-stop" disabled={commitState.isHistorical} onclick={() => removeStop(stop.key)} aria-label={`Remove ${stop.name} from the trip`} title="Remove from the trip">×</button>{/if}
                                 </li>
                             {:else}<li class="hint">No stops yet. Add a location below.</li>{/each}
