@@ -93,8 +93,7 @@
     .stop-pill-text { display: block; line-height: 1.35; }
     .stop-pill-count { color: var(--text2); white-space: nowrap; }
     .stop-pill-errand { color: var(--text2); font-size: .85em; }
-    .stop-pill-errand-link { display: inline; padding: 0; margin: 0; border: 0; background: transparent; font: inherit; font-size: .85em; line-height: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; text-align: left; cursor: pointer; }
-    .stop-pill-errand-link:hover { opacity: .85; }
+    .stop-pill-errand-link { display: inline; padding: 0; margin: 0; border: 0; background: transparent; font: inherit; font-size: .85em; line-height: inherit; color: var(--text2); text-decoration: none; text-align: left; cursor: pointer; }
     .stop-pill-errand-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
     /* Fixed rem sizes keep the gap either side of every dot the same. */
     .stop-pill-dot { padding: 0 .45rem; font-size: 1rem; color: var(--text); }
