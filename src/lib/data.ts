@@ -2287,6 +2287,59 @@ export function deleteCustomLocation(id: string): void {
 	});
 }
 
+/** Merge custom locations by case-insensitive name in one atomic transaction without deleting others. */
+export function mergeCustomLocations(entries: readonly Omit<RetailLocation, 'id'>[]): { added: number; updated: number } {
+	const doc = getMutableDoc();
+	const map = doc.getMap<RetailLocation>('custom-locations');
+	const existingByName = new Map<string, RetailLocation>();
+	for (const location of map.values()) {
+		existingByName.set(location.name.trim().toLowerCase(), location);
+	}
+	const prepared: { existing: RetailLocation | undefined; saved: RetailLocation }[] = [];
+	const batchNames = new Set<string>();
+	for (const entry of entries) {
+		const trimmedName = typeof entry.name === 'string' ? entry.name.trim() : '';
+		const key = trimmedName.toLowerCase();
+		if (batchNames.has(key)) throw new Error(`Duplicate location name "${trimmedName}".`);
+		batchNames.add(key);
+		const existing = existingByName.get(key);
+		const id = existing ? existing.id : 'custom-' + crypto.randomUUID();
+		const saved: RetailLocation = {
+			id,
+			name: trimmedName,
+			tags: [...new Set((entry.tags ?? []).map(normalizeLocationTag))],
+			latitude: entry.latitude,
+			longitude: entry.longitude,
+			startingPoint: entry.startingPoint === true,
+			...(entry.address?.trim() ? { address: entry.address.trim() } : {})
+		};
+		validateLocations([saved]);
+		prepared.push({ existing, saved });
+	}
+	let added = 0;
+	let updated = 0;
+	doc.transact(() => {
+		const preferences = doc.getMap('nearby-preferences');
+		for (const { existing, saved } of prepared) {
+			map.set(saved.id, saved);
+			if (existing) {
+				updated++;
+				const starting = preferences.get('starting-location');
+				if (isStartingLocation(starting) && starting.source === 'custom' && starting.customLocationId === saved.id) {
+					if (existing.startingPoint === true && saved.startingPoint === true) {
+						preferences.set('starting-location', { ...starting, label: saved.name, latitude: saved.latitude, longitude: saved.longitude, updatedAt: new Date().toISOString() });
+					} else {
+						preferences.delete('starting-location');
+					}
+				}
+			} else {
+				added++;
+			}
+		}
+	});
+	return { added, updated };
+}
+
 export function readStartingLocation(): StartingLocation | null {
 	const doc = getDoc();
 	const location = doc.getMap('nearby-preferences').get('starting-location');

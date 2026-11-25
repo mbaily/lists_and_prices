@@ -483,9 +483,15 @@ that every AllThePlaces record was individually verified on that date.
 
 **Locations** lets you add, edit and delete custom places with a name, coordinates,
 optional address and one or more matching hashtags. You can copy coordinates from
-the selected starting point. Custom locations use `custom-` IDs and are stored per
-entry in the user's Yjs document. They sync across devices, support application
-Undo, and are included in commits and JSON backups as `customLocations`.
+the selected starting point. Flip between **Form** and **Text** at the top of
+**Locations** to view, copy, edit or paste all your custom locations in a plain-text
+key-value block format (`Name:`, `Tags:`, `Coords:`, optional `Address:` and
+`Starting point: yes`, separated by blank lines). Tap the reload icon button to
+merge your edits into your saved locations (adding new entries and updating matching
+names in one undoable transaction without deleting other saved locations). Custom
+locations use `custom-` IDs and are stored per entry in the user's Yjs document.
+They sync across devices, support application Undo, and are included in commits
+and JSON backups as `customLocations`.
 
 The bundled public catalogue is not duplicated into each user's backup. Merge
 imports retain existing custom locations; replace imports restore the custom

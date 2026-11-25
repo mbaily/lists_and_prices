@@ -16,7 +16,8 @@
     import { docState, commitState } from '$lib/yjsStore.svelte';
     import { settings } from '$lib/settings.svelte';
     import { activeNearbySection, buildNearbyIndex, consumeNearbyReturnSnapshot, saveNearbyReturnSnapshot, type NearbyReturnSnapshot, type NearbySectionId } from '$lib/nearbyIndex';
-    import { updateList, readFolders, readLists, readAllItems, readListFolders, readCustomLocations, saveCustomLocation, deleteCustomLocation, readStartingLocation, saveStartingLocation, readNearbyLocationFilterEnabled, saveNearbyLocationFilterEnabled, readHotSuburbIds, saveHotSuburbIds, readNearbyPreviewLimit, saveNearbyPreviewLimit, isItemDone, readNearbyChecklist, nearbyItemFingerprint, rememberNearbyChecklist, dismissNearbyChecklist, setNearbyTodoDone, readPausedErrandTags, setErrandTagPaused, readPausedErrandItemIds, setErrandItemPaused } from '$lib/data';
+    import { updateList, readFolders, readLists, readAllItems, readListFolders, readCustomLocations, saveCustomLocation, deleteCustomLocation, mergeCustomLocations, readStartingLocation, saveStartingLocation, readNearbyLocationFilterEnabled, saveNearbyLocationFilterEnabled, readHotSuburbIds, saveHotSuburbIds, readNearbyPreviewLimit, saveNearbyPreviewLimit, isItemDone, readNearbyChecklist, nearbyItemFingerprint, rememberNearbyChecklist, dismissNearbyChecklist, setNearbyTodoDone, readPausedErrandTags, setErrandTagPaused, readPausedErrandItemIds, setErrandItemPaused } from '$lib/data';
+    import { formatCustomLocationsText, parseCustomLocationsText } from '$lib/customLocationsText';
     import { activeLocations, collectErrands, effectiveStartingFilter, nearbyStops, isErrandPaused, isLocationOptionalErrand, locationOptionalTag, type NearbyStop, type Errand } from '$lib/nearbyErrands';
     import { distanceKm, availableLocationTags, matchingLocationTags, validCoordinates, normalizeLocationTag, type Coordinates, type RetailLocation } from '$lib/retailLocations';
     import ConfirmDialog from './ConfirmDialog.svelte';
@@ -119,6 +120,12 @@
     const hotSuburbIds = $derived.by(() => { void docState.version; return readHotSuburbIds(); });
     const hotSuburbs = $derived(useBuiltInLocations ? hotSuburbIds.flatMap(id => { const suburb = suburbById.get(id); return suburb ? [suburb] : []; }) : []);
     let showLocations = $state(restoredReturn?.openDetails.locations ?? false);
+    let locationsMode = $state<'form' | 'text'>('form');
+    let locationsText = $state('');
+    let locationsTextError = $state('');
+    let locationsTextStatus = $state('');
+    let locationsCopied = $state(false);
+    let copyTimer: ReturnType<typeof setTimeout> | null = null;
     let name = $state('');
     let address = $state('');
     let tags = $state('');
@@ -133,6 +140,7 @@
     onDestroy(() => {
         requestVersion++;
         if (highlightTimer) clearTimeout(highlightTimer);
+        if (copyTimer) clearTimeout(copyTimer);
     });
     const startingLocationKey = $derived(JSON.stringify([effectiveSavedLocation, effectiveFilterEnabled]));
 
@@ -561,11 +569,53 @@
         tags = location.tags.map(tag => '#' + tag).join(' ');
         startingPoint = location.startingPoint === true;
         latitude = String(location.latitude); longitude = String(location.longitude); formError = '';
+        locationsMode = 'form';
         showLocations = true;
         await tick();
         jumpToElement(locationFormEl ?? locationsSectionEl);
         pulseHighlight('location-form');
         locationNameInput?.focus({ preventScroll: true });
+    }
+    function setLocationsMode(mode: 'form' | 'text') {
+        locationsMode = mode;
+        locationsTextError = '';
+        locationsTextStatus = '';
+        if (mode === 'text') locationsText = formatCustomLocationsText(customLocations);
+    }
+    function resetLocationsText() {
+        locationsText = formatCustomLocationsText(customLocations);
+        locationsTextError = '';
+        locationsTextStatus = '';
+    }
+    function reloadLocationsFromText() {
+        if (commitState.isHistorical) return;
+        locationsTextError = '';
+        locationsTextStatus = '';
+        try {
+            const parsed = parseCustomLocationsText(locationsText);
+            if (parsed.length === 0) {
+                locationsTextError = 'Enter at least one location to reload.';
+                return;
+            }
+            const { added, updated } = mergeCustomLocations(parsed);
+            locationsText = formatCustomLocationsText(readCustomLocations());
+            const parts = [];
+            if (added) parts.push(`${added} added`);
+            if (updated) parts.push(`${updated} updated`);
+            locationsTextStatus = `Reloaded: ${parts.join(', ')}.`;
+        } catch (error) {
+            locationsTextError = error instanceof Error ? error.message : 'Could not reload locations.';
+        }
+    }
+    async function copyLocationsText() {
+        try {
+            await navigator.clipboard?.writeText(locationsText);
+            locationsCopied = true;
+            if (copyTimer) clearTimeout(copyTimer);
+            copyTimer = setTimeout(() => { locationsCopied = false; copyTimer = null; }, 1500);
+        } catch {
+            locationsTextError = 'Could not copy to clipboard. Select the text manually to copy.';
+        }
     }
     function saveLocation() {
         if (commitState.isHistorical) return;
@@ -942,31 +992,59 @@
 
         <details class="page-section custom" bind:this={locationsSectionEl} bind:open={showLocations} class:section-highlight={highlightedTarget === 'locations'}>
             <summary>Locations ({customLocations.length})</summary>
-            <div class="location-form" bind:this={locationFormEl} class:section-highlight={highlightedTarget === 'location-form'}>
-                <h3>{editingId ? 'Edit location' : 'Add a location'}</h3>
-                <HelpText label="Help with custom location hashtags"><p class="hint">{useBuiltInLocations
-                    ? 'Add any shop or place with latitude, longitude and matching hashtags such as #postoffice, #pharmacy or #home. Turn on Available as a starting point to add its pill beside the suburbs. A #coles or #woolworths location also matches #supermarket automatically.'
-                    : 'Add any shop or place with latitude, longitude and matching hashtags such as #postoffice, #pharmacy or #home. Turn on Available as a starting point to show its pill at the top. A #coles or #woolworths location also matches #supermarket automatically.'}</p></HelpText>
-                <form onsubmit={(event) => { event.preventDefault(); saveLocation(); }}>
-                    <fieldset disabled={commitState.isHistorical}>
-                        <label>Name<input bind:this={locationNameInput} bind:value={name} required placeholder="My local pharmacy" /></label>
-                        <label>Address (optional)<input bind:value={address} placeholder="Street and suburb" /></label>
-                        <label>Matching hashtags<input bind:value={tags} required placeholder="#pharmacy" /></label>
-                        <div class="coordinates"><label>Latitude<input bind:value={latitude} inputmode="decimal" required placeholder="−37.8136" /></label><label>Longitude<input bind:value={longitude} inputmode="decimal" required placeholder="144.9631" /></label></div>
-                        <label class="starting-point-toggle"><input type="checkbox" role="switch" bind:checked={startingPoint} />Available as a starting point</label>
-                        <button type="button" disabled={!origin} onclick={() => { if (origin) { latitude = String(origin.latitude); longitude = String(origin.longitude); } }}>Use starting location coordinates</button>
-                        <div class="form-actions"><button class="primary" type="submit">{editingId ? 'Save changes' : 'Add location'}</button>{#if editingId}<button type="button" onclick={clearForm}>Cancel edit</button>{/if}</div>
-                    </fieldset>
-                    {#if formError}<p class="error" role="alert">{formError}</p>{/if}
-                </form>
+            <div class="locations-mode-switch" role="group" aria-label="Locations view">
+                <button type="button" class="mode-btn" class:active={locationsMode === 'form'} aria-pressed={locationsMode === 'form'} onclick={() => setLocationsMode('form')}>Form</button>
+                <button type="button" class="mode-btn" class:active={locationsMode === 'text'} aria-pressed={locationsMode === 'text'} onclick={() => setLocationsMode('text')}>Text</button>
             </div>
-            <h3>Your locations ({customLocations.length})</h3>
-            <HelpText label="Help with saving locations"><p class="hint">Saved locations sync across your devices and are included in JSON backups.</p></HelpText>
-            {#each customLocations as location (location.id)}
-                <article class="saved"><div><strong>{location.name}</strong><p>{location.tags.map(tag => '#' + tag).join(' ')} · {location.latitude.toFixed(5)}, {location.longitude.toFixed(5)}</p></div><div class="form-actions">
-                    <button disabled={commitState.isHistorical} onclick={() => editLocation(location)}>Edit</button><button disabled={commitState.isHistorical} onclick={() => deleteTarget = location}>Delete</button>
-                </div></article>
-            {:else}<p class="hint">No custom locations yet.</p>{/each}
+            {#if locationsMode === 'text'}
+                <div class="locations-text-pane">
+                    <div class="locations-text-header">
+                        <h3>Locations text</h3>
+                        <div class="locations-text-actions">
+                            <button type="button" class="primary reload-locations-btn" disabled={commitState.isHistorical}
+                                onclick={reloadLocationsFromText} aria-label="Reload locations from text"
+                                title="Reload locations from text (adds new and updates matching names)">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>
+                            </button>
+                            <button type="button" onclick={copyLocationsText} aria-label="Copy locations text" title="Copy locations text">{locationsCopied ? 'Copied' : 'Copy'}</button>
+                            <button type="button" onclick={resetLocationsText} aria-label="Reset text to saved locations" title="Reset text to current saved locations">Reset</button>
+                        </div>
+                    </div>
+                    <HelpText label="Help with locations text format"><p class="hint">Separate locations with a blank line. Each block needs Name:, Tags: and Coords: (latitude, longitude), with optional Address: and Starting point: yes. Reloading adds new locations and updates matching names without deleting others.</p></HelpText>
+                    <textarea class="locations-textarea" bind:value={locationsText} disabled={commitState.isHistorical}
+                        rows={Math.max(8, Math.min(24, locationsText.split('\n').length + 2))} spellcheck="false"
+                        aria-label="Custom locations text"
+                        placeholder={"Name: My local pharmacy\nTags: #pharmacy\nCoords: -37.8136, 144.9631\nAddress: 123 High St\nStarting point: yes"}></textarea>
+                    {#if locationsTextError}<p class="error" role="alert">{locationsTextError}</p>{/if}
+                    {#if locationsTextStatus}<p class="status-ok" role="status">{locationsTextStatus}</p>{/if}
+                </div>
+            {:else}
+                <div class="location-form" bind:this={locationFormEl} class:section-highlight={highlightedTarget === 'location-form'}>
+                    <h3>{editingId ? 'Edit location' : 'Add a location'}</h3>
+                    <HelpText label="Help with custom location hashtags"><p class="hint">{useBuiltInLocations
+                        ? 'Add any shop or place with latitude, longitude and matching hashtags such as #postoffice, #pharmacy or #home. Turn on Available as a starting point to add its pill beside the suburbs. A #coles or #woolworths location also matches #supermarket automatically.'
+                        : 'Add any shop or place with latitude, longitude and matching hashtags such as #postoffice, #pharmacy or #home. Turn on Available as a starting point to show its pill at the top. A #coles or #woolworths location also matches #supermarket automatically.'}</p></HelpText>
+                    <form onsubmit={(event) => { event.preventDefault(); saveLocation(); }}>
+                        <fieldset disabled={commitState.isHistorical}>
+                            <label>Name<input bind:this={locationNameInput} bind:value={name} required placeholder="My local pharmacy" /></label>
+                            <label>Address (optional)<input bind:value={address} placeholder="Street and suburb" /></label>
+                            <label>Matching hashtags<input bind:value={tags} required placeholder="#pharmacy" /></label>
+                            <div class="coordinates"><label>Latitude<input bind:value={latitude} inputmode="decimal" required placeholder="−37.8136" /></label><label>Longitude<input bind:value={longitude} inputmode="decimal" required placeholder="144.9631" /></label></div>
+                            <label class="starting-point-toggle"><input type="checkbox" role="switch" bind:checked={startingPoint} />Available as a starting point</label>
+                            <button type="button" disabled={!origin} onclick={() => { if (origin) { latitude = String(origin.latitude); longitude = String(origin.longitude); } }}>Use starting location coordinates</button>
+                            <div class="form-actions"><button class="primary" type="submit">{editingId ? 'Save changes' : 'Add location'}</button>{#if editingId}<button type="button" onclick={clearForm}>Cancel edit</button>{/if}</div>
+                        </fieldset>
+                        {#if formError}<p class="error" role="alert">{formError}</p>{/if}
+                    </form>
+                </div>
+                <h3>Your locations ({customLocations.length})</h3>
+                <HelpText label="Help with saving locations"><p class="hint">Saved locations sync across your devices and are included in JSON backups.</p></HelpText>
+                {#each customLocations as location (location.id)}
+                    <article class="saved"><div><strong>{location.name}</strong><p>{location.tags.map(tag => '#' + tag).join(' ')} · {location.latitude.toFixed(5)}, {location.longitude.toFixed(5)}</p></div><div class="form-actions">
+                        <button disabled={commitState.isHistorical} onclick={() => editLocation(location)}>Edit</button><button disabled={commitState.isHistorical} onclick={() => deleteTarget = location}>Delete</button>
+                    </div></article>
+                {:else}<p class="hint">No custom locations yet.</p>{/each}
+            {/if}
         </details>
 
         <details class="page-section location-free-tags" bind:this={locationFreeSectionEl} bind:open={showLocationFree} class:section-highlight={highlightedTarget === 'location-free'}>
@@ -1041,6 +1119,15 @@
     .page-section h3 { font-size: .95rem; margin: .8rem 0 .4rem; }
     .location-form { border-radius: 6px; padding-top: .1rem; }
     .location-form > h3 { margin-top: .2rem; }
+    .locations-mode-switch { display: flex; gap: .4rem; margin: .2rem 0 .7rem; }
+    .mode-btn { flex: 1; min-height: 40px; padding: .45rem .75rem; font-weight: 600; }
+    .mode-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .locations-text-header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+    .locations-text-header h3 { margin: 0; }
+    .locations-text-actions { display: flex; align-items: center; gap: .4rem; }
+    .reload-locations-btn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; }
+    .locations-textarea { width: 100%; box-sizing: border-box; margin-top: .5rem; padding: .7rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg2); color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9rem; line-height: 1.45; resize: vertical; }
+    .status-ok { font-size: .85rem; color: #22c55e; margin: .5rem 0 0; }
     .section-highlight { animation: section-arrival 1.1s ease-out; }
     @keyframes section-arrival {
         0% { box-shadow: 0 0 0 2px var(--accent); border-color: var(--accent); }
