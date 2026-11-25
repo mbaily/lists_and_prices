@@ -307,24 +307,20 @@ The app deliberately keeps three separate kinds of places:
 | **Saved locations** | The Locations (map-pin) screen: name, coordinates, hashtags | Yes | Yes, the hashtags you give it | `custom-locations` |
 | **Typed places** | "Where will you do this?" and "Add as your own place" | No, just a name | No | `errand-places` (per errand), `errand-place-history` (per hashtag), `nearby-day.added` |
 
-Typed places are plain text:
+Typed places are plain text with unified name matching:
 
 - Each errand remembers the name you gave it. Each location-free hashtag keeps its
-  own most-recent-first history of names (up to 30), and the picker suggests
-  from that history only.
-- A typed place has no distance and ignores the radius. It links to a Google
-  Maps *search* for the name instead of directions.
-- It never attracts errands through hashtags. Errands share a typed-place stop
-  only when their place names match, ignoring case and extra spaces
-  (stop key `place:<name>`).
-
-**Known consequence, accepted:** typing "Coles Northland" for a location-free
-errand creates a stop separate from the catalogue's Coles Northland. If a `#coles`
-errand is also routed there, the plan can show two stops for the same shop. We
-considered letting the place picker search catalogue and saved locations, or
-linking a typed name to a real location, and chose not to. The simple, fast
-free-text picker with per-hashtag history is preferred. Revisit only if double
-stops become a real problem in practice.
+  own most-recent-first history of names (up to 30). The picker suggests that
+  hashtag's history first (with Forget `×`), followed by current Trip stops,
+  your saved custom locations, and places used under other hashtags.
+- Place names match ignoring capitalisation, punctuation and extra spaces (so
+  `Hawker St`, `hawker st` and `Hawker St.` all resolve to the same stop).
+- If a typed place matches the normalized name of a stop already in Trip stops
+  (or any of your saved custom locations), it merges into that single stop and
+  uses the saved location's coordinates, address and **Directions ↗** link while
+  keeping the inline **Change** button on the typed errand.
+- A typed place with no matching saved location has no distance, ignores the
+  radius, and links to a Google Maps *search* for the name.
 
 ## Database format and initial coverage
 

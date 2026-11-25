@@ -1,12 +1,13 @@
 <script lang="ts">
     import { distanceKm, type Coordinates, type RetailLocation } from '$lib/retailLocations';
-    import { placeKey } from '$lib/dayStops';
+    import { normalizePlaceName, placeKey } from '$lib/dayStops';
 
     type Choice = { key: string; name: string; locationId?: string; detail: string };
-    let { locations, origin, existingKeys, disabled = false, onAdd }: {
+    let { locations, origin, existingKeys, existingNames = new Set<string>(), disabled = false, onAdd }: {
         locations: readonly RetailLocation[];
         origin: Coordinates | null;
         existingKeys: ReadonlySet<string>;
+        existingNames?: ReadonlySet<string>;
         disabled?: boolean;
         onAdd: (stop: { key: string; name: string; locationId?: string }) => void;
     } = $props();
@@ -21,7 +22,7 @@
     const choices = $derived.by((): Choice[] => {
         if (!query) return [];
         const found = locations
-            .filter(location => !existingKeys.has(location.id) && (location.name.toLowerCase().includes(query)
+            .filter(location => !existingKeys.has(location.id) && !existingNames.has(normalizePlaceName(location.name)) && (location.name.toLowerCase().includes(query)
                 || (location.address ?? '').toLowerCase().includes(query) || location.tags.some(tag => tag.includes(query.replace(/^#/, '')))))
             .map(location => ({ location, km: origin ? distanceKm(origin, location) : null }))
             .sort((a, b) => (a.km ?? 0) - (b.km ?? 0) || a.location.name.localeCompare(b.location.name))
@@ -29,7 +30,8 @@
             .map(({ location, km }) => ({ key: location.id, name: location.name, locationId: location.id,
                 detail: [km !== null ? `${label(km)} away` : '', location.address ?? ''].filter(Boolean).join(' · ') }));
         const own = placeKey(typed);
-        return existingKeys.has(own) ? found : [...found, { key: own, name: typed, detail: 'Add as your own place' }];
+        const already = existingKeys.has(own) || existingNames.has(normalizePlaceName(typed));
+        return already ? found : [...found, { key: own, name: typed, detail: 'Add as your own place' }];
     });
     const expanded = $derived(open && choices.length > 0);
 

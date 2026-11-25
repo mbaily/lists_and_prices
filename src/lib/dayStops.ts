@@ -1,5 +1,5 @@
 import { suggestStops, type Errand, type NearbyStop } from './nearbyErrands';
-import type { RetailLocation } from './retailLocations';
+import { distanceKm, validCoordinates, type Coordinates, type RetailLocation } from './retailLocations';
 
 /**
  * One place to go today. Catalogue and saved locations use their location id
@@ -30,8 +30,21 @@ export interface DayPlan {
 /** What a visit rules out: errands open when you left, and errands given up on after a return visit. */
 export interface StopVisit { errandIds?: readonly string[]; exhaustedIds?: readonly string[] }
 
+/** Normalize a place name for matching: ignore case, punctuation and extra spaces. */
+export function normalizePlaceName(name: string): string {
+    const stripped = name
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/['’]/g, '')
+        .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    return stripped || name.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
 export function placeKey(name: string): string {
-    return 'place:' + name.replace(/\s+/g, ' ').trim().toLowerCase();
+    return 'place:' + normalizePlaceName(name);
 }
 
 function fromNearby(stop: NearbyStop, returnVisit: boolean, added = false): DayStop {
@@ -43,9 +56,10 @@ function fromNearby(stop: NearbyStop, returnVisit: boolean, added = false): DayS
  * that were open when you left it, so new errands can still go there. A place is
  * suggested again for a ruled-out errand only when nowhere else covers it, and
  * not at all once you have come back for it and still not finished it.
- * Your dragged order wins; stops you have not placed yet go at the end.
+ * Stops with the same normalized name merge into one stop (keeping saved location
+ * coordinates when available). Your dragged order wins; new stops go at the end.
  */
-export function planDayStops({ stops, errands, isLocationOptional, places, visits, order, added = [] }: {
+export function planDayStops({ stops, errands, isLocationOptional, places, visits, order, added = [], customLocations = [], origin = null }: {
     stops: readonly NearbyStop[];
     errands: readonly Errand[];
     isLocationOptional: (errand: Errand) => boolean;
@@ -53,6 +67,8 @@ export function planDayStops({ stops, errands, isLocationOptional, places, visit
     visits: Readonly<Record<string, StopVisit>>;
     order: readonly string[];
     added?: readonly AddedStop[];
+    customLocations?: readonly RetailLocation[];
+    origin?: Coordinates | null;
 }): DayPlan {
     const ruledOut = (key: string, id: string) => visits[key]?.errandIds?.includes(id) ?? false;
     const exhausted = (key: string, id: string) => visits[key]?.exhaustedIds?.includes(id) ?? false;
@@ -90,23 +106,6 @@ export function planDayStops({ stops, errands, isLocationOptional, places, visit
         .filter(stop => stop.errands.length > 0);
     const again = suggestStops(againStops, fresh.unavailable);
 
-    const typed = new Map<string, DayStop>();
-    const typedUnavailable: Errand[] = [];
-    for (const errand of placed) {
-        const name = places[errand.item.id].replace(/\s+/g, ' ').trim();
-        const key = placeKey(name);
-        if (exhausted(key, errand.item.id)) { typedUnavailable.push(errand); continue; }
-        const stop = typed.get(key) ?? { key, name, location: null, distanceKm: null, errands: [], returnVisit: true, added: addedKeys.has(key) };
-        stop.errands.push(errand);
-        stop.returnVisit &&= ruledOut(key, errand.item.id);
-        typed.set(key, stop);
-    }
-
-    for (const stop of added) {
-        if (!stop.key.startsWith('place:') || visits[stop.key] || typed.has(stop.key)) continue;
-        typed.set(stop.key, { key: stop.key, name: stop.name, location: null, distanceKm: null, errands: [], returnVisit: false, added: true });
-    }
-
     // A place already in the plan for new errands also takes its return errands: you are going there anyway.
     const planned: DayStop[] = [...chosen, ...fresh.suggested.map(stop => fromNearby(stop, false))];
     for (const stop of again.suggested) {
@@ -114,7 +113,65 @@ export function planDayStops({ stops, errands, isLocationOptional, places, visit
         if (existing) existing.errands = [...existing.errands, ...stop.errands];
         else planned.push(fromNearby(stop, true));
     }
-    planned.push(...[...typed.values()].sort((a, b) => a.name.localeCompare(b.name)));
+
+    const plannedByName = new Map<string, DayStop>();
+    for (const stop of planned) {
+        const norm = normalizePlaceName(stop.name);
+        if (!plannedByName.has(norm)) plannedByName.set(norm, stop);
+    }
+    const customByName = new Map<string, RetailLocation>();
+    for (const location of customLocations) {
+        const norm = normalizePlaceName(location.name);
+        if (!customByName.has(norm)) customByName.set(norm, location);
+    }
+
+    const customLinked = new Map<string, DayStop>();
+    const typed = new Map<string, DayStop>();
+    const typedUnavailable: Errand[] = [];
+    for (const errand of placed) {
+        const name = places[errand.item.id].replace(/\s+/g, ' ').trim();
+        const norm = normalizePlaceName(name);
+        const tKey = 'place:' + norm;
+        const existingPlanned = plannedByName.get(norm);
+        if (existingPlanned) {
+            const isExhausted = exhausted(existingPlanned.key, errand.item.id) || (tKey !== existingPlanned.key && exhausted(tKey, errand.item.id));
+            if (isExhausted) { typedUnavailable.push(errand); continue; }
+            const isRuledOut = ruledOut(existingPlanned.key, errand.item.id) || (tKey !== existingPlanned.key && ruledOut(tKey, errand.item.id));
+            if (!existingPlanned.errands.some(entry => entry.item.id === errand.item.id)) {
+                existingPlanned.errands = [...existingPlanned.errands, errand];
+            }
+            if (!isRuledOut) existingPlanned.returnVisit = false;
+            continue;
+        }
+        const matchedCustom = customByName.get(norm);
+        if (matchedCustom) {
+            const cKey = matchedCustom.id;
+            const isExhausted = exhausted(cKey, errand.item.id) || exhausted(tKey, errand.item.id);
+            if (isExhausted) { typedUnavailable.push(errand); continue; }
+            const isRuledOut = ruledOut(cKey, errand.item.id) || ruledOut(tKey, errand.item.id);
+            const km = origin && validCoordinates(origin) && validCoordinates(matchedCustom) ? distanceKm(origin, matchedCustom) : null;
+            const stop = customLinked.get(norm) ?? { key: cKey, name: matchedCustom.name, location: matchedCustom, distanceKm: km, errands: [], returnVisit: true, added: addedKeys.has(cKey) };
+            stop.errands.push(errand);
+            stop.returnVisit &&= isRuledOut;
+            customLinked.set(norm, stop);
+            continue;
+        }
+        if (exhausted(tKey, errand.item.id)) { typedUnavailable.push(errand); continue; }
+        const stop = typed.get(tKey) ?? { key: tKey, name, location: null, distanceKm: null, errands: [], returnVisit: true, added: addedKeys.has(tKey) };
+        stop.errands.push(errand);
+        stop.returnVisit &&= ruledOut(tKey, errand.item.id);
+        typed.set(tKey, stop);
+    }
+
+    for (const stop of added) {
+        if (!stop.key.startsWith('place:') || visits[stop.key]) continue;
+        const norm = normalizePlaceName(stop.name);
+        const tKey = 'place:' + norm;
+        if (plannedByName.has(norm) || customLinked.has(norm) || typed.has(tKey)) continue;
+        typed.set(tKey, { key: stop.key, name: stop.name, location: null, distanceKm: null, errands: [], returnVisit: false, added: true });
+    }
+
+    planned.push(...[...customLinked.values(), ...typed.values()].sort((a, b) => a.name.localeCompare(b.name)));
     const position = new Map(order.map((key, index) => [key, index]));
     const sorted = planned.map((stop, index) => ({ stop, index }))
         .sort((a, b) => (position.get(a.stop.key) ?? Infinity) - (position.get(b.stop.key) ?? Infinity) || a.index - b.index)

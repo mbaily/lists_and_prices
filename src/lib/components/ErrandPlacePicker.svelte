@@ -1,10 +1,12 @@
 <script lang="ts">
     import { onMount } from 'svelte';
+    import { normalizePlaceName } from '$lib/dayStops';
 
-    let { tag, history, disabled = false, placeholder = '', autoFocus = false, onChoose, onForget, onCancel }: {
+    let { tag, history, suggestions = [], disabled = false, placeholder = '', autoFocus = false, onChoose, onForget, onCancel }: {
         tag: string;
         placeholder?: string;
         history: readonly string[];
+        suggestions?: readonly string[];
         disabled?: boolean;
         autoFocus?: boolean;
         onChoose: (place: string) => void;
@@ -17,7 +19,24 @@
     let open = $state(false);
     let activeIndex = $state(-1);
     const query = $derived(value.replace(/\s+/g, ' ').trim().toLowerCase());
-    const matches = $derived(history.filter(place => place.toLowerCase().includes(query)));
+    const options = $derived.by(() => {
+        const seen = new Set<string>();
+        const list: { name: string; forgettable: boolean }[] = [];
+        for (const place of history) {
+            const norm = normalizePlaceName(place);
+            if (!norm || seen.has(norm)) continue;
+            seen.add(norm);
+            list.push({ name: place, forgettable: true });
+        }
+        for (const place of suggestions) {
+            const norm = normalizePlaceName(place);
+            if (!norm || seen.has(norm)) continue;
+            seen.add(norm);
+            list.push({ name: place, forgettable: false });
+        }
+        return list;
+    });
+    const matches = $derived(options.filter(option => option.name.toLowerCase().includes(query) || normalizePlaceName(option.name).includes(normalizePlaceName(query))));
     const expanded = $derived(open && matches.length > 0);
 
     onMount(() => {
@@ -46,7 +65,7 @@
             activeIndex = activeIndex < 0 ? (step > 0 ? 0 : matches.length - 1) : (activeIndex + step + matches.length) % matches.length;
         } else if (event.key === 'Enter') {
             event.preventDefault();
-            choose(expanded && activeIndex >= 0 ? matches[activeIndex] : value);
+            choose(expanded && activeIndex >= 0 ? matches[activeIndex].name : value);
         }
     }
 </script>
@@ -61,14 +80,16 @@
             oninput={() => { open = true; activeIndex = -1; }} onkeydown={handleKey} />
         <button type="button" class="set" disabled={disabled || !query} onclick={() => choose(value)}>Set</button>
     </div>
-    <div id={`${uid}-results`} role="listbox" aria-label={`Previous places for #${tag}`} hidden={!expanded}>
-        {#each matches as place, index (place)}
+    <div id={`${uid}-results`} role="listbox" aria-label={`Suggested places for #${tag}`} hidden={!expanded}>
+        {#each matches as option, index (option.name)}
             <div class="option-row">
                 <button id={`${uid}-option-${index}`} type="button" role="option" tabindex="-1" class="option"
                     aria-selected={index === activeIndex} class:active={index === activeIndex}
-                    onmousedown={event => event.preventDefault()} onclick={() => choose(place)}>{place}</button>
-                <button type="button" class="forget" tabindex="-1" aria-label={`Forget ${place} for #${tag}`} title="Remove from previous places"
-                    {disabled} onmousedown={event => event.preventDefault()} onclick={() => onForget(place)}>×</button>
+                    onmousedown={event => event.preventDefault()} onclick={() => choose(option.name)}>{option.name}</button>
+                {#if option.forgettable}
+                    <button type="button" class="forget" tabindex="-1" aria-label={`Forget ${option.name} for #${tag}`} title="Remove from previous places"
+                        {disabled} onmousedown={event => event.preventDefault()} onclick={() => onForget(option.name)}>×</button>
+                {/if}
             </div>
         {/each}
     </div>

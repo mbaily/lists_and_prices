@@ -295,3 +295,53 @@ test('inline Change opens the place picker on the errand, saves a new place dire
         assert.equal(state.editingPlaceId, null, 'historical view cannot open inline place editing');
     } finally { app.dispose(); }
 });
+
+test('typed places ignore case, extra spaces and punctuation and merge with saved or planned stops of the same name', () => {
+    const { app, list, plan, visit } = setup();
+    try {
+        const day = app.load('src/lib/dayStops.ts');
+        assert.equal(day.normalizePlaceName('Hawker St'), 'hawker st');
+        assert.equal(day.normalizePlaceName('  hawker   st. '), 'hawker st');
+        assert.equal(day.placeKey('Hawker St.'), day.placeKey('Hawker St'));
+
+        // Two typed errands differing only in punctuation/case share one stop.
+        const e1 = app.data.createItem(list, 'Drop off keys #errand');
+        const e2 = app.data.createItem(list, 'Cash #bank');
+        app.data.setErrandPlace(e1, 'Hawker St', 'errand');
+        app.data.setErrandPlace(e2, 'hawker st.', 'bank');
+        let result = plan([]);
+        assert.equal(result.stops.length, 1);
+        assert.equal(result.stops[0].key, 'place:hawker st');
+        assert.deepEqual(result.stops[0].errands.map(errand => errand.item.id).sort(), [e1, e2].sort());
+
+        // When a saved custom location has the same normalized name (even with no hashtag errands),
+        // the typed errands automatically link to it and inherit its coordinates and distance.
+        const hawkerSaved = { id: 'custom-hawker', name: 'Hawker St', tags: ['bakery'], latitude: -37.75, longitude: 145.0, address: '12 Hawker St' };
+        result = plan([], { customLocations: [hawkerSaved], origin: { latitude: -37.75, longitude: 145.0 } });
+        assert.equal(result.stops.length, 1);
+        assert.equal(result.stops[0].key, 'custom-hawker');
+        assert.equal(result.stops[0].location.id, 'custom-hawker');
+        assert.equal(result.stops[0].distanceKm, 0);
+        assert.deepEqual(result.stops[0].errands.map(errand => errand.item.id).sort(), [e1, e2].sort());
+
+        // When a hashtag errand also matches that saved location, all errands share the single stop.
+        const bread = app.data.createItem(list, 'Sourdough #bakery');
+        result = plan([hawkerSaved], { customLocations: [hawkerSaved] });
+        assert.equal(result.stops.length, 1);
+        assert.equal(result.stops[0].key, 'custom-hawker');
+        assert.deepEqual(result.stops[0].errands.map(errand => errand.item.id).sort(), [bread, e1, e2].sort());
+
+        // An added typed stop with the same normalized name does not create a duplicate stop.
+        result = plan([hawkerSaved], {
+            customLocations: [hawkerSaved],
+            added: [{ key: 'place:hawker st', name: 'Hawker St.', location: null, distanceKm: null }]
+        });
+        assert.equal(result.stops.length, 1);
+
+        // Visiting the merged stop rules out both hashtag and typed errands together.
+        visit([hawkerSaved], 'custom-hawker', { customLocations: [hawkerSaved] });
+        result = plan([hawkerSaved], { customLocations: [hawkerSaved] });
+        assert.equal(result.stops.length, 1);
+        assert.equal(result.stops[0].returnVisit, true);
+    } finally { app.dispose(); }
+});

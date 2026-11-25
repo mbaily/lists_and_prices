@@ -10,7 +10,7 @@
     import AddStopPicker from './AddStopPicker.svelte';
     import StopPillText from './StopPillText.svelte';
     import { readNearbyDay, saveNearbyDayOrder, markNearbyStopVisited, clearNearbyStopVisit, startNewNearbyTrip, readErrandPlaces, setErrandPlace, readErrandPlaceHistory, forgetErrandPlace } from '$lib/data';
-    import { planDayStops, type DayStop } from '$lib/dayStops';
+    import { normalizePlaceName, planDayStops, type DayStop } from '$lib/dayStops';
     import ErrandPlacePicker from './ErrandPlacePicker.svelte';
     import { groupErrands, errandPreview, stopPillErrands } from '$lib/errandGroups';
     import { docState, commitState } from '$lib/yjsStore.svelte';
@@ -363,11 +363,18 @@
             ? nearbyStops([stop.location], null, radius, errands).map(found => ({ ...found, distanceKm: stop.distanceKm })) : []);
         return [...stops, ...extra];
     });
-    const dayPlan = $derived(planDayStops({ stops: stopsForDay, errands, isLocationOptional: isLocationOptionalErrand, places: errandPlaces, visits: nearbyDay.visited, order: nearbyDay.order, added: addedStops }));
+    const dayPlan = $derived(planDayStops({ stops: stopsForDay, errands, isLocationOptional: isLocationOptionalErrand, places: errandPlaces, visits: nearbyDay.visited, order: nearbyDay.order, added: addedStops, customLocations, origin }));
     let rearrangeView = $state(restoredReturn?.rearrangeView ?? true);
     /** The distance filter is on but no starting point is chosen yet. */
     const needsOrigin = $derived(effectiveFilterEnabled && !origin);
     const dayStopKeys = $derived(new Set([...dayPlan.stops.map(stop => stop.key), ...visitedKeys]));
+    const dayStopNames = $derived(new Set(dayPlan.stops.map(stop => normalizePlaceName(stop.name))));
+    /** Extra place suggestions beyond the current hashtag's own history: current stops, custom locations, and other hashtags' history. */
+    const sharedPlaceSuggestions = $derived.by(() => [
+        ...dayPlan.stops.map(stop => stop.name),
+        ...customLocations.map(location => location.name),
+        ...Object.values(placeHistory).flat()
+    ]);
     function addStop(stop: { key: string; name: string; locationId?: string }) {
         if (!commitState.isHistorical) addNearbyDayStop(stop, dayPlan.stops.map(planned => planned.key));
     }
@@ -703,11 +710,12 @@
                     <ul class="errand-groups">{#each groupErrands(stop.errands.map(errand => ({ errand }))) as group (group.id)}
                         {#snippet errandRows()}
                             {#each group.rows as row (row.errand.item.id)}
-                                {@const editing = !stop.location && !commitState.isHistorical && editingPlaceId === row.errand.item.id}
+                                {@const hasTypedPlace = isLocationOptionalErrand(row.errand) && !!errandPlaces[row.errand.item.id]}
+                                {@const editing = hasTypedPlace && !commitState.isHistorical && editingPlaceId === row.errand.item.id}
                                 <li class="day-errand-row" class:editing-place={editing}>
                                     <div class="day-errand-header">
                                         <button class="errand" onclick={() => navigateToErrand(row.errand, stop.key)}><span>{row.errand.item.name}</span></button>
-                                        {#if !stop.location}
+                                        {#if hasTypedPlace}
                                             {#if editing}
                                                 <button class="change-place" disabled={commitState.isHistorical} onclick={() => clearPlace(row.errand)} title="Clear place and move back to Choose a place" aria-label={`Clear place for ${row.errand.item.name}`}>Clear</button>
                                                 <button class="change-place" onclick={() => editingPlaceId = null} title="Cancel changing place" aria-label={`Cancel changing place for ${row.errand.item.name}`}>Cancel</button>
@@ -718,7 +726,7 @@
                                     </div>
                                     {#if editing}
                                         {@const rowTag = placeTag(row.errand)}
-                                        <ErrandPlacePicker tag={rowTag} history={placeHistory[rowTag] ?? []} disabled={commitState.isHistorical}
+                                        <ErrandPlacePicker tag={rowTag} history={placeHistory[rowTag] ?? []} suggestions={sharedPlaceSuggestions} disabled={commitState.isHistorical}
                                             autoFocus={true} placeholder={`New place (currently ${stop.name})`}
                                             onChoose={(place) => choosePlace([row], place)} onForget={(place) => forgetPlace(rowTag, place)}
                                             onCancel={() => editingPlaceId = null} />
@@ -886,13 +894,13 @@
                         {#if group.rows.length > 1}
                             <li class="needs-place-row needs-place-group">
                                 <button class="errand" onclick={() => navigateToList(group.list.id)}><span>{group.list.name}</span><small>{group.rows.length} tasks · #{tag} · choose each place below, or all at once here</small></button>
-                                <ErrandPlacePicker {tag} history={placeHistory[tag] ?? []} disabled={commitState.isHistorical} placeholder="All at…"
+                                <ErrandPlacePicker {tag} history={placeHistory[tag] ?? []} suggestions={sharedPlaceSuggestions} disabled={commitState.isHistorical} placeholder="All at…"
                                     onChoose={(place) => choosePlace(group.rows, place)} onForget={(place) => forgetPlace(tag, place)} />
                                 <ul class="needs-place-items">{#each group.rows as row (row.errand.item.id)}
                                     {@const rowTag = placeTag(row.errand)}
                                     <li class="needs-place-row">
                                         <button class="errand" onclick={() => navigateToErrand(row.errand)}><span>{row.errand.item.name}</span></button>
-                                        <ErrandPlacePicker tag={rowTag} history={placeHistory[rowTag] ?? []} disabled={commitState.isHistorical}
+                                        <ErrandPlacePicker tag={rowTag} history={placeHistory[rowTag] ?? []} suggestions={sharedPlaceSuggestions} disabled={commitState.isHistorical}
                                             onChoose={(place) => choosePlace([row], place)} onForget={(place) => forgetPlace(rowTag, place)} />
                                     </li>
                                 {/each}</ul>
@@ -900,7 +908,7 @@
                         {:else}
                             <li class="needs-place-row">
                                 <button class="errand" onclick={() => navigateToErrand(group.rows[0].errand)}><span>{group.rows[0].errand.item.name}</span><small>{errandLocation(group.rows[0].errand)} · #{tag}</small></button>
-                                <ErrandPlacePicker {tag} history={placeHistory[tag] ?? []} disabled={commitState.isHistorical}
+                                <ErrandPlacePicker {tag} history={placeHistory[tag] ?? []} suggestions={sharedPlaceSuggestions} disabled={commitState.isHistorical}
                                     onChoose={(place) => choosePlace(group.rows, place)} onForget={(place) => forgetPlace(tag, place)} />
                             </li>
                         {/if}
@@ -919,7 +927,7 @@
                         </li>
                     {:else}<li class="hint">No stops yet. Add a location below.</li>{/each}
                 </ul>
-                <AddStopPicker {locations} {origin} existingKeys={dayStopKeys} disabled={commitState.isHistorical} onAdd={addStop} />
+                <AddStopPicker {locations} {origin} existingKeys={dayStopKeys} existingNames={dayStopNames} disabled={commitState.isHistorical} onAdd={addStop} />
             {:else}
                 <div bind:this={dayStopList}>
                     {#each dayPlan.stops as stop, index (stop.key)}{@render dayStopCard(stop, index)}{/each}
