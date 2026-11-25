@@ -944,9 +944,11 @@
             {#if rearrangeView}
                 <ul class="stop-pills" bind:this={dayStopList}>
                     {#each dayPlan.stops as stop, index (stop.key)}
-                        {@const pillErrands = stopPillErrands(stop.errands)}
-                        {@const errandCount = groupErrands(stop.errands.map(errand => ({ errand }))).length}
                         {@const pillExpanded = expandedStopKeys[stop.key] === true}
+                        {@const pillErrands = pillExpanded
+                            ? stop.errands.map(errand => ({ name: errand.item.name.replace(/\s+/g, ' ').trim() || errand.item.name, errand }))
+                            : stopPillErrands(stop.errands)}
+                        {@const errandCount = groupErrands(stop.errands.map(errand => ({ errand }))).length}
                         <li class="stop-pill" data-stop-key={stop.key} class:expanded={pillExpanded} class:dragging={dragKey === stop.key} class:drop-target={dragKey !== null && overKey === stop.key && dragKey !== stop.key} class:return-pill={stop.returnVisit}>
                             {@render stopDragHandle(stop, index)}
                             <StopPillText name={stop.name} count={errandCount} errands={pillErrands} expanded={pillExpanded} onOpenErrand={(errand) => navigateToErrand(errand, stop.key)} />

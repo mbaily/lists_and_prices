@@ -40,6 +40,18 @@
      */
     async function fit() {
         const current = ++run;
+        if (expanded) {
+            shown = errands.map(entry => ({
+                text: entry.errand?.item?.name?.replace(/\s+/g, ' ').trim() || entry.name,
+                entry
+            }));
+            await tick();
+            const text = box?.firstElementChild as HTMLElement | null;
+            if (!box || !text || current !== run) return;
+            text.style.width = '';
+            lastWidth = box.clientWidth;
+            return;
+        }
         const names = errands.map(entry => entry.name);
         shown = errands.map(entry => ({ text: entry.name, entry }));
         await tick();
@@ -47,7 +59,6 @@
         if (!box || !text || current !== run) return;
         text.style.width = '';
         lastWidth = box.clientWidth;
-        if (expanded) return;
         const errandElement = box.querySelector('.stop-pill-errand');
         if (!errandElement) { fitTwoLines(box); return; }
         const width = box.clientWidth;

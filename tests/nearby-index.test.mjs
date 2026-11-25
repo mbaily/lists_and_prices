@@ -242,8 +242,8 @@ test('rearrange stop pill right-edge toggle and expand-all toggle expand to full
         name: 'Hawker St',
         count: 2,
         errands: [
-            { name: 'Very long errand description number one', errand: {} },
-            { name: 'Very long errand description number two', errand: {} }
+            { name: 'Tomorrow, Get in bins at', errand: { item: { name: 'Tomorrow, Get in bins at #hawkerst' } } },
+            { name: 'Move 1 Sharpie Extra Fine marker from to', errand: { item: { name: 'Move 1 Sharpie Extra Fine marker from #home to #office' } } }
         ],
         box: {
             firstElementChild: textEl,
@@ -262,7 +262,7 @@ test('rearrange stop pill right-edge toggle and expand-all toggle expand to full
     assert.equal(textEl.style.width, '');
     assert.equal(fitTwoLinesCalled, 0);
     assert.deepEqual(pillState.shown.map(item => item.text), [
-        'Very long errand description number one',
-        'Very long errand description number two'
+        'Tomorrow, Get in bins at #hawkerst',
+        'Move 1 Sharpie Extra Fine marker from #home to #office'
     ]);
 });
