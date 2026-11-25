@@ -5,10 +5,11 @@
     import type { StopPillErrand } from '$lib/errandGroups';
     import type { Errand } from '$lib/nearbyErrands';
 
-    let { name, count, errands, onOpenErrand }: {
+    let { name, count, errands, expanded = false, onOpenErrand }: {
         name: string;
         count: number;
         errands: readonly StopPillErrand[];
+        expanded?: boolean;
         onOpenErrand?: (errand: Errand) => void;
     } = $props();
 
@@ -43,11 +44,13 @@
         shown = errands.map(entry => ({ text: entry.name, entry }));
         await tick();
         const text = box?.firstElementChild as HTMLElement | null;
-        const errandElement = box?.querySelector('.stop-pill-errand');
-        if (!box || !text || !errandElement || current !== run) { if (box) fitTwoLines(box); return; }
+        if (!box || !text || current !== run) return;
         text.style.width = '';
+        lastWidth = box.clientWidth;
+        if (expanded) return;
+        const errandElement = box.querySelector('.stop-pill-errand');
+        if (!errandElement) { fitTwoLines(box); return; }
         const width = box.clientWidth;
-        lastWidth = width;
         const lineHeight = parseFloat(getComputedStyle(text).lineHeight) || 20;
         const fitsTwoLines = () => text.offsetHeight <= lineHeight * 2 + 1;
         if (!fitsTwoLines()) {
@@ -70,13 +73,13 @@
     }
 
     $effect(() => {
-        void name; void count; void errands;
+        void name; void count; void errands; void expanded;
         fit();
     });
 
     $effect(() => {
         if (!box || typeof ResizeObserver === 'undefined') return;
-        const observer = new ResizeObserver(() => { if (box && box.clientWidth !== lastWidth) fit(); });
+        const observer = new ResizeObserver(() => { if (!expanded && box && box.clientWidth !== lastWidth) fit(); });
         observer.observe(box);
         return () => observer.disconnect();
     });
@@ -84,13 +87,15 @@
     onDestroy(() => { run++; });
 </script>
 
-<span class="stop-pill-label" bind:this={box} title={`${name} · ${countLabel}${errands.map(entry => ` · ${entry.name}`).join('')}`}><span class="stop-pill-text"><span class="stop-pill-name">{name}</span><span class="stop-pill-dot" aria-hidden="true">•</span><small class="stop-pill-count" aria-label={countLabel}>{count}</small>{#each shown as item}<span class="stop-pill-dot" aria-hidden="true">•</span><wbr>{#if onOpenErrand}<button type="button" class="stop-pill-errand stop-pill-errand-link" title={`${item.entry.errand.list.name}: ${item.entry.name}`} onclick={() => onOpenErrand(item.entry.errand)}>{item.text}</button>{:else}<span class="stop-pill-errand">{item.text}</span>{/if}{/each}</span></span>
+<span class="stop-pill-label" class:expanded bind:this={box} title={`${name} · ${countLabel}${errands.map(entry => ` · ${entry.name}`).join('')}`}><span class="stop-pill-text"><span class="stop-pill-name">{name}</span><span class="stop-pill-dot" aria-hidden="true">•</span><small class="stop-pill-count" aria-label={countLabel}>{count}</small>{#each shown as item}<span class="stop-pill-dot" aria-hidden="true">•</span><wbr>{#if onOpenErrand}<button type="button" class="stop-pill-errand stop-pill-errand-link" title={`${item.entry.errand.list.name}: ${item.entry.name}`} onclick={() => onOpenErrand(item.entry.errand)}>{item.text}</button>{:else}<span class="stop-pill-errand">{item.text}</span>{/if}{/each}</span></span>
 
 <style>
     /* One text (name, count, errands) over at most two lines; long errands share the space evenly, and the rest scrolls sideways. */
-    .stop-pill-label { flex: 1 1 0; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+    .stop-pill-label { flex: 1 1 0; min-width: 0; padding: .25rem 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+    .stop-pill-label.expanded { overflow: visible; padding: .45rem 0; }
     .stop-pill-label::-webkit-scrollbar { display: none; }
     .stop-pill-text { display: block; line-height: 1.35; }
+    .stop-pill-label.expanded .stop-pill-text { overflow-wrap: anywhere; }
     .stop-pill-count { color: var(--text2); white-space: nowrap; }
     .stop-pill-errand { color: var(--text2); font-size: .85em; }
     .stop-pill-errand-link { display: inline; padding: 0; margin: 0; border: 0; background: transparent; font: inherit; font-size: .85em; line-height: inherit; color: var(--text2); text-decoration: none; text-align: left; cursor: pointer; }

@@ -201,3 +201,49 @@ test('return snapshot restores Trip stops scroll position and view mode only whe
         app.dispose();
     }
 });
+
+test('rearrange stop pill right-edge toggle expands to full text and collapses back to 2 rows', async () => {
+    const state = { expandedStopKeys: {} };
+    const code = componentFunctions('src/lib/components/NearbyErrandsScreen.svelte', ['toggleStopPillExpanded']);
+    const { toggleStopPillExpanded } = new Function('state', `with(state) { ${transpile(code)}; return { toggleStopPillExpanded }; }`)(state);
+
+    toggleStopPillExpanded('place:hawker st');
+    assert.equal(state.expandedStopKeys['place:hawker st'], true);
+    toggleStopPillExpanded('place:hawker st');
+    assert.equal(state.expandedStopKeys['place:hawker st'], false);
+
+    // Verify StopPillText.fit skips truncation and clears fixed width when expanded.
+    let fitTwoLinesCalled = 0;
+    const textEl = { style: { width: '320px' }, offsetHeight: 80 };
+    const pillState = {
+        run: 0,
+        lastWidth: 0,
+        shown: [],
+        expanded: true,
+        name: 'Hawker St',
+        count: 2,
+        errands: [
+            { name: 'Very long errand description number one', errand: {} },
+            { name: 'Very long errand description number two', errand: {} }
+        ],
+        box: {
+            firstElementChild: textEl,
+            clientWidth: 280,
+            querySelector: () => { throw new Error('must not measure or truncate when expanded'); }
+        },
+        tick: async () => {},
+        fitTwoLines: () => { fitTwoLinesCalled++; },
+        fitErrandTexts: () => { throw new Error('must not shorten errands when expanded'); },
+        measurer: () => () => 10,
+        getComputedStyle: () => ({ lineHeight: '20px', fontSize: '14px' })
+    };
+    const fitCode = componentFunctions('src/lib/components/StopPillText.svelte', ['fit']);
+    const { fit } = new Function('state', `with(state) { ${transpile(fitCode)}; return { fit }; }`)(pillState);
+    await fit();
+    assert.equal(textEl.style.width, '');
+    assert.equal(fitTwoLinesCalled, 0);
+    assert.deepEqual(pillState.shown.map(item => item.text), [
+        'Very long errand description number one',
+        'Very long errand description number two'
+    ]);
+});

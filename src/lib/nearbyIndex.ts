@@ -65,6 +65,7 @@ export interface NearbyReturnSnapshot {
     rearrangeView: boolean;
     activeSection: NearbySectionId;
     stopKey?: string;
+    expandedStopKeys?: Record<string, boolean>;
     openDetails: {
         paused: boolean;
         alternatives: boolean;
@@ -79,7 +80,11 @@ let pendingReturn: { snapshot: NearbyReturnSnapshot; armed: boolean } | null = n
 /** Record where the user was in Nearby errands before opening a list or task. */
 export function saveNearbyReturnSnapshot(snapshot: NearbyReturnSnapshot): void {
     pendingReturn = {
-        snapshot: { ...snapshot, openDetails: { ...snapshot.openDetails } },
+        snapshot: {
+            ...snapshot,
+            ...(snapshot.expandedStopKeys ? { expandedStopKeys: { ...snapshot.expandedStopKeys } } : {}),
+            openDetails: { ...snapshot.openDetails }
+        },
         armed: false
     };
 }

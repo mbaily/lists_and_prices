@@ -48,6 +48,7 @@
             rearrangeView,
             activeSection,
             ...(stopKey ? { stopKey } : {}),
+            expandedStopKeys,
             openDetails: {
                 paused: showPaused,
                 alternatives: showAlternatives,
@@ -365,6 +366,10 @@
     });
     const dayPlan = $derived(planDayStops({ stops: stopsForDay, errands, isLocationOptional: isLocationOptionalErrand, places: errandPlaces, visits: nearbyDay.visited, order: nearbyDay.order, added: addedStops, customLocations, origin }));
     let rearrangeView = $state(restoredReturn?.rearrangeView ?? true);
+    let expandedStopKeys = $state<Record<string, boolean>>({ ...(restoredReturn?.expandedStopKeys ?? {}) });
+    function toggleStopPillExpanded(key: string) {
+        expandedStopKeys = { ...expandedStopKeys, [key]: !expandedStopKeys[key] };
+    }
     /** The distance filter is on but no starting point is chosen yet. */
     const needsOrigin = $derived(effectiveFilterEnabled && !origin);
     const dayStopKeys = $derived(new Set([...dayPlan.stops.map(stop => stop.key), ...visitedKeys]));
@@ -920,10 +925,18 @@
                     {#each dayPlan.stops as stop, index (stop.key)}
                         {@const pillErrands = stopPillErrands(stop.errands)}
                         {@const errandCount = groupErrands(stop.errands.map(errand => ({ errand }))).length}
-                        <li class="stop-pill" data-stop-key={stop.key} class:dragging={dragKey === stop.key} class:drop-target={dragKey !== null && overKey === stop.key && dragKey !== stop.key} class:return-pill={stop.returnVisit}>
+                        {@const pillExpanded = expandedStopKeys[stop.key] === true}
+                        <li class="stop-pill" data-stop-key={stop.key} class:expanded={pillExpanded} class:dragging={dragKey === stop.key} class:drop-target={dragKey !== null && overKey === stop.key && dragKey !== stop.key} class:return-pill={stop.returnVisit}>
                             {@render stopDragHandle(stop, index)}
-                            <StopPillText name={stop.name} count={errandCount} errands={pillErrands} onOpenErrand={(errand) => navigateToErrand(errand, stop.key)} />
+                            <StopPillText name={stop.name} count={errandCount} errands={pillErrands} expanded={pillExpanded} onOpenErrand={(errand) => navigateToErrand(errand, stop.key)} />
                             {#if stop.added}<button class="remove-stop" disabled={commitState.isHistorical} onclick={() => removeStop(stop.key)} aria-label={`Remove ${stop.name} from the trip`} title="Remove from the trip">×</button>{/if}
+                            <button type="button" class="stop-pill-expand" class:expanded={pillExpanded}
+                                aria-expanded={pillExpanded}
+                                aria-label={pillExpanded ? `Collapse ${stop.name} to 2 rows` : `Expand ${stop.name} to show full text`}
+                                title={pillExpanded ? 'Show 2 rows' : 'Show full text'}
+                                onclick={() => toggleStopPillExpanded(stop.key)}>
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={pillExpanded ? 'm18 15-6-6-6 6' : 'm6 9 6 6 6-6'} /></svg>
+                            </button>
                         </li>
                     {:else}<li class="hint">No stops yet. Add a location below.</li>{/each}
                 </ul>
@@ -1255,11 +1268,16 @@
     .rearrange-toggle.active { background: var(--accent); border-color: var(--accent); color: #fff; }
     .stop-pills { margin: .7rem 0 0; display: flex; flex-direction: column; gap: .4rem; }
     .stop-pills li + li { border-top: 0; }
-    .stop-pill { display: flex; align-items: center; gap: .4rem; min-height: 44px; padding: .2rem .3rem .2rem 0; border: 1px solid var(--border); border-radius: 22px; background: var(--bg2); }
+    .stop-pill { display: flex; align-items: stretch; gap: .4rem; min-height: 44px; padding: 0; border: 1px solid var(--border); border-radius: 22px; background: var(--bg2); overflow: hidden; }
+    .stop-pill.expanded { border-radius: 16px; }
+    .stop-pill .drag-handle { align-self: center; }
     .stop-pill.dragging { opacity: .5; }
     .stop-pill.drop-target { outline: 2px solid var(--accent); outline-offset: -2px; }
     .stop-pill.return-pill { border-color: #d97706; }
-    .remove-stop { flex-shrink: 0; width: 36px; height: 36px; padding: 0; border: 0; background: transparent; font-size: 1.3rem; }
+    .remove-stop { flex-shrink: 0; align-self: center; width: 36px; height: 36px; padding: 0; border: 0; background: transparent; font-size: 1.3rem; }
+    .stop-pill-expand { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 36px; min-height: 44px; padding: 0; border: 0; border-left: 1px solid var(--border); border-radius: 0; background: var(--bg3); color: var(--text2); }
+    .stop-pill-expand:hover, .stop-pill-expand.expanded { color: var(--accent); }
+    .stop-pill-expand:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
     .visited-row { display: flex; align-items: center; gap: .6rem; padding: .5rem 0; }
     .visited-row span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
     .visited-detail { display: block; }
