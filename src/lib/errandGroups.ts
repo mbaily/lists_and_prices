@@ -29,10 +29,10 @@ export function errandPreview(errands: readonly Errand[], limit: number): string
     return names.join(' · ') + (remaining > 0 ? ` · +${remaining} more` : '');
 }
 
-/** An errand name for a one-line stop pill: no hashtags, refs, URLs or line breaks. */
+/** An errand name for a stop pill: keeps hashtags, removes refs, URLs and line breaks. */
 export function cleanErrandName(name: string): string {
     return name.replace(/\[\[[^\]]*\]\]|https?:\/\/\S+/g, ' ')
-        .split(/\s+/).filter(word => word && !/^#(?!\d+$)\w+$/.test(word)).join(' ');
+        .replace(/\s+/g, ' ').trim();
 }
 
 export interface StopPillErrand {

@@ -179,20 +179,21 @@ test('preview limit syncs and survives backups, undo and history with validated 
     } finally { a.dispose(); b.dispose(); }
 });
 
-test('stop pills list full errand names without hashtags, de-duplicated, with links to their errands', async () => {
+test('stop pills keep hashtags while stripping refs, URLs and line breaks, de-duplicated with links to their errands', async () => {
     const { cleanErrandName, stopErrandNames, stopPillErrands } = await import('../src/lib/errandGroups.ts');
-    assert.equal(cleanErrandName('Buy milk #coles'), 'Buy milk');
+    assert.equal(cleanErrandName('Buy milk #coles'), 'Buy milk #coles');
+    assert.equal(cleanErrandName('Move marker from #home to #office https://example.com [[item:1]]'), 'Move marker from #home to #office');
     assert.equal(cleanErrandName('Return the broken kettle to the shop'), 'Return the broken kettle to the shop');
     assert.equal(cleanErrandName('Pick up #2 parcel\nat counter'), 'Pick up #2 parcel at counter');
     const errand = (id, name) => ({ item: { id, name }, list: { id: 'list-1', name: 'Shopping' } });
     const milk1 = errand('1', 'Milk');
     const bread = errand('2', 'Bread #coles');
     const milk2 = errand('3', 'Milk');
-    const tagOnly = errand('4', '#coles');
-    assert.deepEqual(stopErrandNames([milk1, bread, milk2, tagOnly]), ['Milk', 'Bread']);
-    assert.deepEqual(stopPillErrands([milk1, bread, milk2, tagOnly]), [
+    const linkOnly = errand('4', 'https://example.com [[item:1]]');
+    assert.deepEqual(stopErrandNames([milk1, bread, milk2, linkOnly]), ['Milk', 'Bread #coles']);
+    assert.deepEqual(stopPillErrands([milk1, bread, milk2, linkOnly]), [
         { name: 'Milk', errand: milk1 },
-        { name: 'Bread', errand: bread },
+        { name: 'Bread #coles', errand: bread },
     ]);
     assert.deepEqual(stopErrandNames([]), []);
     assert.deepEqual(stopPillErrands([]), []);
