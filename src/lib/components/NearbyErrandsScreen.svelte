@@ -367,8 +367,12 @@
     const dayPlan = $derived(planDayStops({ stops: stopsForDay, errands, isLocationOptional: isLocationOptionalErrand, places: errandPlaces, visits: nearbyDay.visited, order: nearbyDay.order, added: addedStops, customLocations, origin }));
     let rearrangeView = $state(restoredReturn?.rearrangeView ?? true);
     let expandedStopKeys = $state<Record<string, boolean>>({ ...(restoredReturn?.expandedStopKeys ?? {}) });
+    const allStopPillsExpanded = $derived(dayPlan.stops.length > 0 && dayPlan.stops.every(stop => expandedStopKeys[stop.key] === true));
     function toggleStopPillExpanded(key: string) {
         expandedStopKeys = { ...expandedStopKeys, [key]: !expandedStopKeys[key] };
+    }
+    function toggleAllStopPillsExpanded() {
+        expandedStopKeys = allStopPillsExpanded ? {} : Object.fromEntries(dayPlan.stops.map(stop => [stop.key, true]));
     }
     /** The distance filter is on but no starting point is chosen yet. */
     const needsOrigin = $derived(effectiveFilterEnabled && !origin);
@@ -889,7 +893,24 @@
                 <p class="empty">Choose No filter to see matching errands at any distance, or use your location or a starting-point pill to see nearby errands. Places you add and places you type for location-free errands still appear below.</p>
             {/if}
             <p class="coverage" aria-live="polite">{coveredCount} of {errandGroupsAll.length} errand{errandGroupsAll.length === 1 ? '' : 's'} covered by {dayPlan.stops.length} stop{dayPlan.stops.length === 1 ? '' : 's'} {needsOrigin ? 'until you choose a starting point' : effectiveFilterEnabled ? `within ${radius} km` : 'without a distance limit'}.</p>
-            <HelpText label="Help with trip stops"><p class="hint">A short set of places covering your errands, so you go to each place only once. Drag a stop’s handle to put stops in the order you’ll visit them. Tap Visited when you leave a place: errands you didn’t finish there move to another matching place, and the place is only suggested again for them if nowhere else covers them (shown in orange). Tap Visited again on an orange stop if you still couldn’t finish, and those errands move to Unavailable. New errands can still go to a place you visited. For #errand, #bank and other location-free errands, type where you’ll do them; places you used before for the same hashtag are suggested. The trip has no time limit: tap New trip when you want a fresh start. The plan updates live and syncs across your devices.</p></HelpText>
+            <div class="location-details-controls">
+                <HelpText label="Help with trip stops"><p class="hint">A short set of places covering your errands, so you go to each place only once. Drag a stop’s handle to put stops in the order you’ll visit them. Tap Visited when you leave a place: errands you didn’t finish there move to another matching place, and the place is only suggested again for them if nowhere else covers them (shown in orange). Tap Visited again on an orange stop if you still couldn’t finish, and those errands move to Unavailable. New errands can still go to a place you visited. For #errand, #bank and other location-free errands, type where you’ll do them; places you used before for the same hashtag are suggested. The trip has no time limit: tap New trip when you want a fresh start. The plan updates live and syncs across your devices.</p></HelpText>
+                {#if rearrangeView && dayPlan.stops.length}
+                    <button type="button" class="location-details-toggle" class:active={allStopPillsExpanded}
+                        aria-pressed={allStopPillsExpanded}
+                        aria-label={allStopPillsExpanded ? 'Collapse all stop pills to 2 rows' : 'Expand all stop pills to show full text'}
+                        title={allStopPillsExpanded ? 'Collapse all to 2 rows' : 'Expand all to show full text'}
+                        onclick={toggleAllStopPillsExpanded}>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            {#if allStopPillsExpanded}
+                                <path d="m7 20 5-5 5 5" /><path d="m7 4 5 5 5-5" />
+                            {:else}
+                                <path d="m7 15 5 5 5-5" /><path d="m7 9 5-5 5 5" />
+                            {/if}
+                        </svg>
+                    </button>
+                {/if}
+            </div>
             {#if errands.length === 0}<p class="empty">{pausedErrands.length ? 'Your remaining errands are paused.' : 'Add location hashtags to an unchecked todo, note or list name to find places to go.'}</p>{/if}
             {#if needsPlaceGroups.length}
                 <div class="needs-place" bind:this={choosePlaceEl} class:section-highlight={highlightedTarget === 'choose-place'}>
@@ -1162,7 +1183,7 @@
     .location-shortcuts { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
     .location-details-controls { position: relative; display: flow-root; }
     .location-details-toggle { position: absolute; top: .4rem; left: 44px; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border-radius: 50%; background: #000; color: var(--text2); }
-    .location-details-toggle:hover { color: var(--accent); border-color: var(--accent); }
+    .location-details-toggle:hover, .location-details-toggle.active { color: var(--accent); border-color: var(--accent); }
     .location-icon { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; }
     .suburb-shortcut { border-radius: 999px; background: #000; color: #fff; padding: .45rem .75rem; max-width: 100%; overflow-wrap: anywhere; }
     .suburb-shortcut.active { border-color: var(--accent); color: var(--accent); }

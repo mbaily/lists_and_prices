@@ -202,13 +202,32 @@ test('return snapshot restores Trip stops scroll position and view mode only whe
     }
 });
 
-test('rearrange stop pill right-edge toggle expands to full text and collapses back to 2 rows', async () => {
-    const state = { expandedStopKeys: {} };
-    const code = componentFunctions('src/lib/components/NearbyErrandsScreen.svelte', ['toggleStopPillExpanded']);
-    const { toggleStopPillExpanded } = new Function('state', `with(state) { ${transpile(code)}; return { toggleStopPillExpanded }; }`)(state);
+test('rearrange stop pill right-edge toggle and expand-all toggle expand to full text and collapse back to 2 rows', async () => {
+    const state = {
+        expandedStopKeys: {},
+        dayPlan: { stops: [{ key: 'place:hawker st' }, { key: 'custom-shop' }] },
+        get allStopPillsExpanded() {
+            return this.dayPlan.stops.length > 0 && this.dayPlan.stops.every(stop => this.expandedStopKeys[stop.key] === true);
+        }
+    };
+    const code = componentFunctions('src/lib/components/NearbyErrandsScreen.svelte', ['toggleStopPillExpanded', 'toggleAllStopPillsExpanded']);
+    const { toggleStopPillExpanded, toggleAllStopPillsExpanded } = new Function('state', `with(state) { ${transpile(code)}; return { toggleStopPillExpanded, toggleAllStopPillsExpanded }; }`)(state);
 
     toggleStopPillExpanded('place:hawker st');
     assert.equal(state.expandedStopKeys['place:hawker st'], true);
+    assert.equal(state.allStopPillsExpanded, false);
+
+    // Expanding all when partially expanded expands every stop pill.
+    toggleAllStopPillsExpanded();
+    assert.deepEqual(state.expandedStopKeys, { 'place:hawker st': true, 'custom-shop': true });
+    assert.equal(state.allStopPillsExpanded, true);
+
+    // Toggling again when all expanded contracts all back to 2 rows.
+    toggleAllStopPillsExpanded();
+    assert.deepEqual(state.expandedStopKeys, {});
+    assert.equal(state.allStopPillsExpanded, false);
+
+    toggleStopPillExpanded('place:hawker st');
     toggleStopPillExpanded('place:hawker st');
     assert.equal(state.expandedStopKeys['place:hawker st'], false);
 
