@@ -142,3 +142,62 @@ test('jumpToSection, editLocation and selectTag auto-open sections and jump imme
     assert.equal(state.mainEl.scrollTop, 0);
     assert.equal(state.activeSection, 'nearby');
 });
+
+test('return snapshot restores Trip stops scroll position and view mode only when armed by the car return icon', () => {
+    const app = createApp();
+    try {
+        const index = app.load('src/lib/nearbyIndex.ts');
+        const snapshot = {
+            scrollTop: 540,
+            rearrangeView: false,
+            activeSection: 'trip-stops',
+            stopKey: 'place:northland',
+            openDetails: { paused: false, alternatives: false, locations: false, locationFree: false, availableTags: false }
+        };
+
+        // Saving without arming does not restore on a fresh open.
+        index.saveNearbyReturnSnapshot(snapshot);
+        assert.equal(index.consumeNearbyReturnSnapshot(), null);
+
+        // Arming restores once, then clears.
+        index.saveNearbyReturnSnapshot(snapshot);
+        index.armNearbyReturnSnapshot();
+        assert.deepEqual(index.consumeNearbyReturnSnapshot(), snapshot);
+        assert.equal(index.consumeNearbyReturnSnapshot(), null);
+
+        // Explicit clear discards an armed snapshot.
+        index.saveNearbyReturnSnapshot(snapshot);
+        index.armNearbyReturnSnapshot();
+        index.clearNearbyReturnSnapshot();
+        assert.equal(index.consumeNearbyReturnSnapshot(), null);
+
+        // Verify restoreReturnScroll restores exact scrollTop when stop is visible, and jumps to stop if it shifted off-screen.
+        let stopRect = { top: 200, bottom: 320 };
+        const stopEl = { dataset: { stopKey: 'place:northland' }, getBoundingClientRect: () => stopRect };
+        const state = {
+            mainEl: {
+                scrollTop: 0,
+                scrollHeight: 1500,
+                clientHeight: 600,
+                getBoundingClientRect: () => ({ top: 48, bottom: 648 }),
+                querySelectorAll: () => [stopEl]
+            },
+            indexBarEl: { querySelector: () => ({ scrollIntoView: () => {} }) },
+            todaysStopsEl: { getBoundingClientRect: () => ({ top: 400 }) },
+            activeSection: 'nearby'
+        };
+        const code = componentFunctions('src/lib/components/NearbyErrandsScreen.svelte', ['jumpToElement', 'scrollIndexChipIntoView', 'restoreReturnScroll']);
+        const { restoreReturnScroll } = new Function('state', `with(state) { ${transpile(code)}; return { restoreReturnScroll }; }`)(state);
+
+        restoreReturnScroll(snapshot);
+        assert.equal(state.mainEl.scrollTop, 540, 'keeps exact scrollTop when the stop is still visible');
+        assert.equal(state.activeSection, 'trip-stops');
+
+        // If items changed so the stop shifted off-screen below the viewport, jump straight to that stop.
+        stopRect = { top: 900, bottom: 1020 };
+        restoreReturnScroll(snapshot);
+        assert.equal(state.mainEl.scrollTop, 900 - 48 + 540 - 8, 'jumps to the stop when it moved out of view');
+    } finally {
+        app.dispose();
+    }
+});

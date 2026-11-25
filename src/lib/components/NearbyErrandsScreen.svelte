@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onDestroy, tick, type Snippet } from 'svelte';
+    import { onDestroy, onMount, tick, type Snippet } from 'svelte';
     import catalogue from '$lib/locations/melbourne.json';
     import suburbCatalogue from '$lib/locations/melbourne-suburbs.json';
     import { suburbLocations } from '$lib/suburbLocations';
@@ -15,7 +15,7 @@
     import { groupErrands, errandPreview, stopPillErrands } from '$lib/errandGroups';
     import { docState, commitState } from '$lib/yjsStore.svelte';
     import { settings } from '$lib/settings.svelte';
-    import { activeNearbySection, buildNearbyIndex, type NearbySectionId } from '$lib/nearbyIndex';
+    import { activeNearbySection, buildNearbyIndex, consumeNearbyReturnSnapshot, saveNearbyReturnSnapshot, type NearbyReturnSnapshot, type NearbySectionId } from '$lib/nearbyIndex';
     import { updateList, readFolders, readLists, readAllItems, readListFolders, readCustomLocations, saveCustomLocation, deleteCustomLocation, readStartingLocation, saveStartingLocation, readNearbyLocationFilterEnabled, saveNearbyLocationFilterEnabled, readHotSuburbIds, saveHotSuburbIds, readNearbyPreviewLimit, saveNearbyPreviewLimit, isItemDone, readNearbyChecklist, nearbyItemFingerprint, rememberNearbyChecklist, dismissNearbyChecklist, setNearbyTodoDone, readPausedErrandTags, setErrandTagPaused, readPausedErrandItemIds, setErrandItemPaused } from '$lib/data';
     import { activeLocations, collectErrands, effectiveStartingFilter, nearbyStops, isErrandPaused, isLocationOptionalErrand, locationOptionalTag, type NearbyStop, type Errand } from '$lib/nearbyErrands';
     import { distanceKm, availableLocationTags, matchingLocationTags, validCoordinates, normalizeLocationTag, type Coordinates, type RetailLocation } from '$lib/retailLocations';
@@ -33,12 +33,40 @@
     import type { CalendarSection } from '$lib/calendarInclude';
 
     let { onBack, onOpenList, onOpenItem }: { onBack: () => void; onOpenList: (listId: string) => void; onOpenItem: (listId: string, itemId: string) => void } = $props();
+    const restoredReturn = consumeNearbyReturnSnapshot();
     function openPill(pill: ReturnType<typeof nearbyListPills>[number]) {
         if (pill.id.startsWith('list:')) onOpenList(pill.list.id);
         else onOpenItem(pill.list.id, pill.errands[0].inclusion?.sourceItemId ?? pill.errands[0].item.id);
     }
     function openErrand(errand: Errand) {
         onOpenItem(errand.list.id, errand.inclusion?.sourceItemId ?? errand.item.id);
+    }
+    function captureReturnSnapshot(stopKey?: string) {
+        saveNearbyReturnSnapshot({
+            scrollTop: mainEl?.scrollTop ?? 0,
+            rearrangeView,
+            activeSection,
+            ...(stopKey ? { stopKey } : {}),
+            openDetails: {
+                paused: showPaused,
+                alternatives: showAlternatives,
+                locations: showLocations,
+                locationFree: showLocationFree,
+                availableTags: showAvailableTags
+            }
+        });
+    }
+    function navigateToPill(pill: ReturnType<typeof nearbyListPills>[number]) {
+        captureReturnSnapshot();
+        openPill(pill);
+    }
+    function navigateToErrand(errand: Errand, stopKey?: string) {
+        captureReturnSnapshot(stopKey);
+        openErrand(errand);
+    }
+    function navigateToList(listId: string) {
+        captureReturnSnapshot();
+        onOpenList(listId);
     }
     let billsInclude = $state<BillsInclude>();
     let calendarInclude = $state<CalendarInclude>();
@@ -90,7 +118,7 @@
     let showHotSuburbs = $state(false);
     const hotSuburbIds = $derived.by(() => { void docState.version; return readHotSuburbIds(); });
     const hotSuburbs = $derived(useBuiltInLocations ? hotSuburbIds.flatMap(id => { const suburb = suburbById.get(id); return suburb ? [suburb] : []; }) : []);
-    let showLocations = $state(false);
+    let showLocations = $state(restoredReturn?.openDetails.locations ?? false);
     let name = $state('');
     let address = $state('');
     let tags = $state('');
@@ -158,11 +186,11 @@
     let locationFreeSectionEl = $state<HTMLDetailsElement>();
     let availableTagsSectionEl = $state<HTMLDetailsElement>();
     let indexBarEl = $state<HTMLElement>();
-    let showPaused = $state(false);
-    let showAlternatives = $state(false);
-    let showLocationFree = $state(false);
-    let showAvailableTags = $state(false);
-    let activeSection = $state<NearbySectionId>('nearby');
+    let showPaused = $state(restoredReturn?.openDetails.paused ?? false);
+    let showAlternatives = $state(restoredReturn?.openDetails.alternatives ?? false);
+    let showLocationFree = $state(restoredReturn?.openDetails.locationFree ?? false);
+    let showAvailableTags = $state(restoredReturn?.openDetails.availableTags ?? false);
+    let activeSection = $state<NearbySectionId>(restoredReturn?.activeSection ?? 'nearby');
     let highlightedTarget = $state<string | null>(null);
     let suppressSpyUntil = 0;
 
@@ -224,6 +252,34 @@
         activeSection = 'nearby';
         scrollIndexChipIntoView('nearby');
     }
+    function restoreReturnScroll(snapshot: NearbyReturnSnapshot) {
+        if (!mainEl) return;
+        const maxScroll = Math.max(0, mainEl.scrollHeight - mainEl.clientHeight);
+        mainEl.scrollTop = Math.min(Math.max(0, snapshot.scrollTop), maxScroll);
+        if (snapshot.stopKey) {
+            const target = [...mainEl.querySelectorAll<HTMLElement>('[data-stop-key]')].find(el => el.dataset.stopKey === snapshot.stopKey);
+            if (target) {
+                const containerRect = mainEl.getBoundingClientRect();
+                const targetRect = target.getBoundingClientRect();
+                const visible = targetRect.bottom > containerRect.top + 8 && targetRect.top < containerRect.bottom - 8;
+                if (!visible) jumpToElement(target);
+            } else if (todaysStopsEl && snapshot.scrollTop === 0) {
+                jumpToElement(todaysStopsEl);
+            }
+        }
+        activeSection = snapshot.activeSection;
+        scrollIndexChipIntoView(snapshot.activeSection);
+    }
+    onMount(() => {
+        if (!restoredReturn) return;
+        suppressSpyUntil = Date.now() + 250;
+        void tick().then(() => {
+            restoreReturnScroll(restoredReturn);
+            if (typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(() => restoreReturnScroll(restoredReturn));
+            }
+        });
+    });
     const selectedTagLocations = $derived(activeSelectedTag ? locations.filter(location => matchingLocationTags([activeSelectedTag], location).length > 0)
         .sort((a, b) => a.name.localeCompare(b.name) || (a.address ?? '').localeCompare(b.address ?? '')) : []);
     async function selectTag(tag: string) {
@@ -300,7 +356,7 @@
         return [...stops, ...extra];
     });
     const dayPlan = $derived(planDayStops({ stops: stopsForDay, errands, isLocationOptional: isLocationOptionalErrand, places: errandPlaces, visits: nearbyDay.visited, order: nearbyDay.order, added: addedStops }));
-    let rearrangeView = $state(true);
+    let rearrangeView = $state(restoredReturn?.rearrangeView ?? true);
     /** The distance filter is on but no starting point is chosen yet. */
     const needsOrigin = $derived(effectiveFilterEnabled && !origin);
     const dayStopKeys = $derived(new Set([...dayPlan.stops.map(stop => stop.key), ...visitedKeys]));
@@ -560,7 +616,7 @@
                     <p class="match-count">{groupErrands(stop.errands.map(errand => ({ errand }))).length} errands · {stop.errands.length} tasks</p>
                     <ul class="errand-groups">{#each groupErrands(stop.errands.map(errand => ({ errand }))) as group (group.id)}
                         {#snippet errandRows()}
-                            {#each group.rows as row (row.errand.item.id)}<li><button class="errand" onclick={() => openErrand(row.errand)}><span>{row.errand.item.name}</span></button></li>{/each}
+                            {#each group.rows as row (row.errand.item.id)}<li><button class="errand" onclick={() => navigateToErrand(row.errand)}><span>{row.errand.item.name}</span></button></li>{/each}
                         {/snippet}
                         {@render errandGroup(group, errandRows)}
                     {/each}</ul>
@@ -600,7 +656,7 @@
                                 {@const editing = !stop.location && !commitState.isHistorical && editingPlaceId === row.errand.item.id}
                                 <li class="day-errand-row" class:editing-place={editing}>
                                     <div class="day-errand-header">
-                                        <button class="errand" onclick={() => openErrand(row.errand)}><span>{row.errand.item.name}</span></button>
+                                        <button class="errand" onclick={() => navigateToErrand(row.errand, stop.key)}><span>{row.errand.item.name}</span></button>
                                         {#if !stop.location}
                                             {#if editing}
                                                 <button class="change-place" disabled={commitState.isHistorical} onclick={() => clearPlace(row.errand)} title="Clear place and move back to Choose a place" aria-label={`Clear place for ${row.errand.item.name}`}>Clear</button>
@@ -700,7 +756,7 @@
                         <span class="nearby-pill">
                             {#if pill.id.startsWith('list:') && pill.errands.length > 1}{@render groupCheckbox(pill.list)}{/if}
                             <button class="nearby-pill-link" title={`${pill.list.name}: ${segments.map(segment => segment.text).join('')}`}
-                                onclick={() => openPill(pill)}>
+                                onclick={() => navigateToPill(pill)}>
                                 <span class="nearby-pill-name">{#each segments as segment}{#if segment.matched}<span class="nearby-pill-tag">{segment.text}</span>{:else}{segment.text}{/if}{/each}</span>
                             </button>
                         </span>
@@ -779,13 +835,13 @@
                         {@const tag = placeTag(group.rows[0].errand)}
                         {#if group.rows.length > 1}
                             <li class="needs-place-row needs-place-group">
-                                <button class="errand" onclick={() => onOpenList(group.list.id)}><span>{group.list.name}</span><small>{group.rows.length} tasks · #{tag} · choose each place below, or all at once here</small></button>
+                                <button class="errand" onclick={() => navigateToList(group.list.id)}><span>{group.list.name}</span><small>{group.rows.length} tasks · #{tag} · choose each place below, or all at once here</small></button>
                                 <ErrandPlacePicker {tag} history={placeHistory[tag] ?? []} disabled={commitState.isHistorical} placeholder="All at…"
                                     onChoose={(place) => choosePlace(group.rows, place)} onForget={(place) => forgetPlace(tag, place)} />
                                 <ul class="needs-place-items">{#each group.rows as row (row.errand.item.id)}
                                     {@const rowTag = placeTag(row.errand)}
                                     <li class="needs-place-row">
-                                        <button class="errand" onclick={() => openErrand(row.errand)}><span>{row.errand.item.name}</span></button>
+                                        <button class="errand" onclick={() => navigateToErrand(row.errand)}><span>{row.errand.item.name}</span></button>
                                         <ErrandPlacePicker tag={rowTag} history={placeHistory[rowTag] ?? []} disabled={commitState.isHistorical}
                                             onChoose={(place) => choosePlace([row], place)} onForget={(place) => forgetPlace(rowTag, place)} />
                                     </li>
@@ -793,7 +849,7 @@
                             </li>
                         {:else}
                             <li class="needs-place-row">
-                                <button class="errand" onclick={() => openErrand(group.rows[0].errand)}><span>{group.rows[0].errand.item.name}</span><small>{errandLocation(group.rows[0].errand)} · #{tag}</small></button>
+                                <button class="errand" onclick={() => navigateToErrand(group.rows[0].errand)}><span>{group.rows[0].errand.item.name}</span><small>{errandLocation(group.rows[0].errand)} · #{tag}</small></button>
                                 <ErrandPlacePicker {tag} history={placeHistory[tag] ?? []} disabled={commitState.isHistorical}
                                     onChoose={(place) => choosePlace(group.rows, place)} onForget={(place) => forgetPlace(tag, place)} />
                             </li>
@@ -808,7 +864,7 @@
                         {@const errandCount = groupErrands(stop.errands.map(errand => ({ errand }))).length}
                         <li class="stop-pill" data-stop-key={stop.key} class:dragging={dragKey === stop.key} class:drop-target={dragKey !== null && overKey === stop.key && dragKey !== stop.key} class:return-pill={stop.returnVisit}>
                             {@render stopDragHandle(stop, index)}
-                            <StopPillText name={stop.name} count={errandCount} errands={pillErrands} onOpenErrand={openErrand} />
+                            <StopPillText name={stop.name} count={errandCount} errands={pillErrands} onOpenErrand={(errand) => navigateToErrand(errand, stop.key)} />
                             {#if stop.added}<button class="remove-stop" disabled={commitState.isHistorical} onclick={() => removeStop(stop.key)} aria-label={`Remove ${stop.name} from the trip`} title="Remove from the trip">×</button>{/if}
                         </li>
                     {:else}<li class="hint">No stops yet. Add a location below.</li>{/each}
@@ -825,7 +881,7 @@
                     <ul class="errand-groups">{#each groupErrands(dayPlan.unavailable.map(errand => ({ errand }))) as group (group.id)}
                         {#snippet errandRows()}
                             {#each group.rows as { errand } (errand.item.id)}<li>
-                                <button class="errand" onclick={() => openErrand(errand)}><span>{errand.item.name}</span><small>{errand.list.name}{errand.inclusion ? ' · ' + (errand.inclusion.type === 'calendar' ? 'Calendar' : 'Bills') : errand.item.note ? ' · Note' : ''}</small><small>{effectiveFilterEnabled && supportedIds.has(errand.item.id) ? `No match within ${radius} km. Try a larger radius.` : 'No matching location in the database. Add a place in Locations.'}</small></button>
+                                <button class="errand" onclick={() => navigateToErrand(errand)}><span>{errand.item.name}</span><small>{errand.list.name}{errand.inclusion ? ' · ' + (errand.inclusion.type === 'calendar' ? 'Calendar' : 'Bills') : errand.item.note ? ' · Note' : ''}</small><small>{effectiveFilterEnabled && supportedIds.has(errand.item.id) ? `No match within ${radius} km. Try a larger radius.` : 'No matching location in the database. Add a place in Locations.'}</small></button>
                             </li>{/each}
                         {/snippet}
                         {@render errandGroup(group, errandRows)}
@@ -852,7 +908,7 @@
                     {#each group.rows as row (row.errand.item.id)}
                         <li class="checklist-row" class:completed={row.done}>
                             {#if row.errand.inclusion}<span class="note-mark" aria-label={`${row.errand.inclusion.type === 'calendar' ? 'Calendar' : 'Bills'} inclusion`} title="Manage this entry in Simple Todo">↗</span>{:else if row.errand.item.note}<span class="note-mark" aria-label="Note">📝</span>{:else}<input type="checkbox" checked={row.done} disabled={commitState.isHistorical} aria-label={`Completed: ${row.errand.item.name}`} onchange={(event) => setTaskDone(row.errand.item.id, event.currentTarget.checked)} />{/if}
-                            <button class="errand" onclick={() => openErrand(row.errand)}><span>{row.errand.item.name}</span><small>{errandLocation(row.errand)}{row.errand.inclusion ? ' · ' + (row.errand.inclusion.type === 'calendar' ? 'Calendar' : 'Bills') : row.errand.item.note ? ' · Note' : ''}</small>{#if !row.done && isLocationOptionalErrand(row.errand) && !locationIds.has(row.errand.item.id)}<small>{errandPlaces[row.errand.item.id] ? `At ${errandPlaces[row.errand.item.id]}` : `${locationOptionalTag(row.errand) === 'bank' ? 'Choose a bank or ATM' : 'Choose a place'} under Trip stops.`}</small>{:else if !row.done && (origin || !effectiveFilterEnabled) && !nearbyIds.has(row.errand.item.id)}<small>{effectiveFilterEnabled && supportedIds.has(row.errand.item.id) ? `No match within ${radius} km.` : 'No matching location in the database.'}</small>{/if}</button>
+                            <button class="errand" onclick={() => navigateToErrand(row.errand)}><span>{row.errand.item.name}</span><small>{errandLocation(row.errand)}{row.errand.inclusion ? ' · ' + (row.errand.inclusion.type === 'calendar' ? 'Calendar' : 'Bills') : row.errand.item.note ? ' · Note' : ''}</small>{#if !row.done && isLocationOptionalErrand(row.errand) && !locationIds.has(row.errand.item.id)}<small>{errandPlaces[row.errand.item.id] ? `At ${errandPlaces[row.errand.item.id]}` : `${locationOptionalTag(row.errand) === 'bank' ? 'Choose a bank or ATM' : 'Choose a place'} under Trip stops.`}</small>{:else if !row.done && (origin || !effectiveFilterEnabled) && !nearbyIds.has(row.errand.item.id)}<small>{effectiveFilterEnabled && supportedIds.has(row.errand.item.id) ? `No match within ${radius} km.` : 'No matching location in the database.'}</small>{/if}</button>
                             {#if !row.done}<button class="pause-task" disabled={commitState.isHistorical} onclick={() => pauseItem(row.errand.item.id, true)} aria-label={`Pause ${row.errand.item.name}`} title="Pause this errand"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></svg></button>{/if}
                             <button class="dismiss-task" disabled={commitState.isHistorical} onclick={() => dismissTask(row.errand.item.id)} aria-label={`Dismiss from errands: ${row.errand.item.name}`} title="Dismiss from errands">×</button>
                         </li>
@@ -869,7 +925,7 @@
                 <div class="pause-actions">{#each pausedTags as tag (tag)}<button disabled={commitState.isHistorical} onclick={() => pauseTag(tag, false)}>Resume all #{tag} errands</button>{/each}</div>
                 <ul class="errand-groups">{#each pausedGroups as group (group.id)}
                     {#snippet errandRows()}
-                        {#each group.rows as row (row.errand.item.id)}<li class="checklist-row"><button class="errand" onclick={() => openErrand(row.errand)}><span>{row.errand.item.name}</span><small>{errandLocation(row.errand)}</small>{#if isErrandPaused(row.errand, pausedTags)}<small>Paused by hashtag: {row.errand.tags.map(normalizeLocationTag).filter(tag => pausedTags.includes(tag)).map(tag => '#' + tag).join(', ')}</small>{/if}</button>{#if row.itemPaused}<button class="resume-task" disabled={commitState.isHistorical} onclick={() => pauseItem(row.errand.item.id, false)} aria-label={`Resume ${row.errand.item.name}`} title="Resume this errand"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4v16l14-8z" /></svg></button>{/if}</li>{/each}
+                        {#each group.rows as row (row.errand.item.id)}<li class="checklist-row"><button class="errand" onclick={() => navigateToErrand(row.errand)}><span>{row.errand.item.name}</span><small>{errandLocation(row.errand)}</small>{#if isErrandPaused(row.errand, pausedTags)}<small>Paused by hashtag: {row.errand.tags.map(normalizeLocationTag).filter(tag => pausedTags.includes(tag)).map(tag => '#' + tag).join(', ')}</small>{/if}</button>{#if row.itemPaused}<button class="resume-task" disabled={commitState.isHistorical} onclick={() => pauseItem(row.errand.item.id, false)} aria-label={`Resume ${row.errand.item.name}`} title="Resume this errand"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4v16l14-8z" /></svg></button>{/if}</li>{/each}
                     {/snippet}
                     {@render errandGroup(group, errandRows)}
                 {:else}<li class="hint">No unfinished paused tasks.</li>{/each}</ul>

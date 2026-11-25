@@ -59,3 +59,44 @@ export function activeNearbySection(
     }
     return current;
 }
+
+export interface NearbyReturnSnapshot {
+    scrollTop: number;
+    rearrangeView: boolean;
+    activeSection: NearbySectionId;
+    stopKey?: string;
+    openDetails: {
+        paused: boolean;
+        alternatives: boolean;
+        locations: boolean;
+        locationFree: boolean;
+        availableTags: boolean;
+    };
+}
+
+let pendingReturn: { snapshot: NearbyReturnSnapshot; armed: boolean } | null = null;
+
+/** Record where the user was in Nearby errands before opening a list or task. */
+export function saveNearbyReturnSnapshot(snapshot: NearbyReturnSnapshot): void {
+    pendingReturn = {
+        snapshot: { ...snapshot, openDetails: { ...snapshot.openDetails } },
+        armed: false
+    };
+}
+
+/** Arm the recorded snapshot when returning via the car return icon. */
+export function armNearbyReturnSnapshot(): void {
+    if (pendingReturn) pendingReturn.armed = true;
+}
+
+/** Discard any recorded return snapshot (e.g. when opening Nearby fresh). */
+export function clearNearbyReturnSnapshot(): void {
+    pendingReturn = null;
+}
+
+/** Consume the snapshot only if armed by a car-icon return; always clears afterwards. */
+export function consumeNearbyReturnSnapshot(): NearbyReturnSnapshot | null {
+    const result = pendingReturn?.armed ? pendingReturn.snapshot : null;
+    pendingReturn = null;
+    return result;
+}

@@ -62,6 +62,7 @@
 	import FavouritesOrderScreen from './FavouritesOrderScreen.svelte';
 	import FavouritesBar from './FavouritesBar.svelte';
 	import NearbyErrandsScreen from './NearbyErrandsScreen.svelte';
+	import { armNearbyReturnSnapshot, clearNearbyReturnSnapshot } from '$lib/nearbyIndex';
 	import Breadcrumb from './Breadcrumb.svelte';
 	import WikiModal from './WikiModal.svelte';
 	import { readWikiPage } from '$lib/wiki/data';
@@ -1582,11 +1583,11 @@ ${bodyHtml}
 <svelte:window onkeydown={handleGlobalKeydown} />
 
 {#if showNearby}
-	<NearbyErrandsScreen onBack={() => showNearby = false} onOpenList={openFromNearby} onOpenItem={openFromNearby} />
+	<NearbyErrandsScreen onBack={() => { clearNearbyReturnSnapshot(); showNearby = false; }} onOpenList={openFromNearby} onOpenItem={openFromNearby} />
 {:else if openSheetId}
 	<SpreadsheetScreen sheetId={openSheetId} onBack={() => openSheetId = null} />
 {:else if openListId}
-	<ListScreen bind:favouriteFolderId bind:listFolderId={openListFolderId} onOpenItem={(listId, itemId) => { nearbyOpenedTarget = null; openListId = listId; openItemId = itemId; }} listId={openListId} highlightItemId={openItemId} onReturnNearby={nearbyOpenedTarget?.listId === openListId && nearbyOpenedTarget?.itemId === openItemId ? returnToNearby : undefined} onOpenNearby={() => { nearbyOpenedTarget = null; showNearby = true; }} orderedLists={navOrderedLists} onHome={() => { nearbyOpenedTarget = null; openListId = null; openItemId = null; breadcrumb = [null]; }} onOpenList={(id) => { nearbyOpenedTarget = null; openItemId = null; openListId = id; }} onOpenFavouritesOrder={() => { if (commitState.isHistorical) return; nearbyOpenedTarget = null; previousListId = openListId; openListId = null; openItemId = null; showFavouritesOrder = true; }} savedSearch={searchToRestore?.query ?? null} onRestoreSearch={() => { nearbyOpenedTarget = null; openListId = null; openItemId = null; breadcrumb = [null]; restoreSearch(); }} onTagClick={(tag) => {
+	<ListScreen bind:favouriteFolderId bind:listFolderId={openListFolderId} onOpenItem={(listId, itemId) => { nearbyOpenedTarget = null; openListId = listId; openItemId = itemId; }} listId={openListId} highlightItemId={openItemId} onReturnNearby={nearbyOpenedTarget?.listId === openListId && nearbyOpenedTarget?.itemId === openItemId ? () => { armNearbyReturnSnapshot(); returnToNearby(); } : undefined} onOpenNearby={() => { clearNearbyReturnSnapshot(); nearbyOpenedTarget = null; showNearby = true; }} orderedLists={navOrderedLists} onHome={() => { nearbyOpenedTarget = null; openListId = null; openItemId = null; breadcrumb = [null]; }} onOpenList={(id) => { nearbyOpenedTarget = null; openItemId = null; openListId = id; }} onOpenFavouritesOrder={() => { if (commitState.isHistorical) return; nearbyOpenedTarget = null; previousListId = openListId; openListId = null; openItemId = null; showFavouritesOrder = true; }} savedSearch={searchToRestore?.query ?? null} onRestoreSearch={() => { nearbyOpenedTarget = null; openListId = null; openItemId = null; breadcrumb = [null]; restoreSearch(); }} onTagClick={(tag) => {
 		nearbyOpenedTarget = null;
 		openListId = null;
 		openItemId = null;
@@ -1703,7 +1704,7 @@ ${bodyHtml}
 					aria-label="Mini Wiki"
 					title="Mini Wiki"
 				>📖</a>
-				<button class="icon-btn" onclick={() => { showReportsMenu = false; showNearby = true; }} aria-label="Nearby errands" title="Nearby errands">🚗</button>
+				<button class="icon-btn" onclick={() => { clearNearbyReturnSnapshot(); showReportsMenu = false; showNearby = true; }} aria-label="Nearby errands" title="Nearby errands">🚗</button>
 				{#if currentFolderId === null && hasArchived}
 					<button class="icon-btn" onclick={() => (breadcrumb = [...breadcrumb, ARCHIVE_ID])} aria-label="Archived">
 						📦
