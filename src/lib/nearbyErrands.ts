@@ -1,6 +1,7 @@
 import { isItemDone, isListEffectivelyArchived, readCustomLocations, readLocationOptionalTags, type Item, type ListMeta, type Folder } from './data';
 import { extractTags } from './tags';
 import { availableLocationTags, distanceKm, matchingLocationTags, normalizeLocationTag, validCoordinates, type Coordinates, type RetailLocation } from './retailLocations';
+import type { StartingLocation } from './startingLocation';
 import catalogue from './locations/melbourne.json';
 import { suburbLocations } from './suburbLocations';
 import { buildItemTreeOrder } from './hierarchy';
@@ -75,6 +76,26 @@ export function suggestStops(stops: NearbyStop[], errands: Errand[]): SuggestedS
 }
 
 const defaultLocations: RetailLocation[] = [...catalogue.locations, ...suburbLocations];
+
+/** Built-in Melbourne retail shops and suburb centres, optionally excluded per device. */
+export function activeLocations(customLocations: readonly RetailLocation[], useBuiltInMelbourne: boolean): RetailLocation[] {
+    return useBuiltInMelbourne ? [...defaultLocations, ...customLocations] : [...customLocations];
+}
+
+/**
+ * Resolve effective starting-location filtering for this device without mutating Yjs.
+ * When built-in Melbourne suburbs are ignored, a synced suburb starting point behaves like No filter.
+ */
+export function effectiveStartingFilter(
+    savedLocation: StartingLocation | null,
+    locationFilterEnabled: boolean,
+    useBuiltInMelbourne: boolean
+): { filterEnabled: boolean; location: StartingLocation | null } {
+    if (!useBuiltInMelbourne && savedLocation?.source === 'suburb') {
+        return { filterEnabled: false, location: null };
+    }
+    return { filterEnabled: locationFilterEnabled, location: savedLocation };
+}
 
 /** Only recognized errand tags qualify; unrelated item tags still inherit list tags. */
 export function collectErrands(items: Item[], lists: ListMeta[], folders: Folder[], includeCompleted = false, locations: readonly RetailLocation[] = [...defaultLocations, ...readCustomLocations()]): Errand[] {

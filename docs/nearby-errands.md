@@ -64,6 +64,20 @@ turn it off under **Settings → Nearby errands**. This preference is saved per 
 on the current device. When an inherited list pill opens a list, its return icon
 appears in the list header instead of on an item.
 
+Under **Settings → Nearby errands**, **Use built-in Melbourne locations and suburbs**
+is **off by default** on this device. While off, Nearby errands ignores both the
+bundled Melbourne retail catalogue and Melbourne suburbs (hiding hot suburb pills,
+the suburb editor, suburb hashtag help and the Melbourne catalogue attribution
+footer), relying on your saved locations, location-free hashtags and typed places
+in Trip stops. Derived tags (`#supermarket`, `#hardware`, `#pcparts`) and brand
+aliases still apply to your saved locations. If another synced device has a
+Melbourne suburb selected as its starting location, this device non-destructively
+behaves like **No filter** without changing the synced starting location. Any stop
+previously added from the built-in catalogue stays visible in Trip stops as a plain
+named stop. Turn the setting on to re-enable the bundled Melbourne shops and
+suburbs immediately without reloading. This preference is saved per user in browser
+storage on the current device and is not synced or included in backups.
+
 Open **🚗 Nearby errands** from the home header. Add a hashtag to a todo, for
 example `Milk #supermarket`, `Coffee #coles`, `Bread #woolworths` or `Socks #kmart`.
 Press the **location icon** and allow browser location access, or tap a hot suburb

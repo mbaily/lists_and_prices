@@ -239,6 +239,15 @@
 				/>
 				Show return icon on lists and items opened from Nearby errands
 			</label>
+			<label class="toggle-row">
+				<input
+					type="checkbox"
+					checked={settings.useBuiltInMelbourneLocations}
+					onchange={(e) => updateSettings({ useBuiltInMelbourneLocations: e.currentTarget.checked })}
+				/>
+				Use built-in Melbourne locations and suburbs
+			</label>
+			<p class="hint">Off by default: rely on your saved locations, location-free hashtags and typed places in Trip stops. Saved on this device only.</p>
 		</section>
 
 		<section>

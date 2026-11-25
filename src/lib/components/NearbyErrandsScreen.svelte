@@ -14,8 +14,9 @@
     import ErrandPlacePicker from './ErrandPlacePicker.svelte';
     import { groupErrands, errandPreview, stopPillErrands } from '$lib/errandGroups';
     import { docState, commitState } from '$lib/yjsStore.svelte';
+    import { settings } from '$lib/settings.svelte';
     import { updateList, readFolders, readLists, readAllItems, readListFolders, readCustomLocations, saveCustomLocation, deleteCustomLocation, readStartingLocation, saveStartingLocation, readNearbyLocationFilterEnabled, saveNearbyLocationFilterEnabled, readHotSuburbIds, saveHotSuburbIds, readNearbyPreviewLimit, saveNearbyPreviewLimit, isItemDone, readNearbyChecklist, nearbyItemFingerprint, rememberNearbyChecklist, dismissNearbyChecklist, setNearbyTodoDone, readPausedErrandTags, setErrandTagPaused, readPausedErrandItemIds, setErrandItemPaused } from '$lib/data';
-    import { collectErrands, nearbyStops, isErrandPaused, isLocationOptionalErrand, locationOptionalTag, type NearbyStop, type Errand } from '$lib/nearbyErrands';
+    import { activeLocations, collectErrands, effectiveStartingFilter, nearbyStops, isErrandPaused, isLocationOptionalErrand, locationOptionalTag, type NearbyStop, type Errand } from '$lib/nearbyErrands';
     import { distanceKm, availableLocationTags, matchingLocationTags, validCoordinates, normalizeLocationTag, type Coordinates, type RetailLocation } from '$lib/retailLocations';
     import ConfirmDialog from './ConfirmDialog.svelte';
     import HelpText from './HelpText.svelte';
@@ -63,10 +64,14 @@
         const inside = listFolderPathLabel(listFoldersById, errand.item.listFolderId);
         return inside ? `${errand.list.name} › ${inside}` : errand.list.name;
     }
+    const useBuiltInLocations = $derived(settings.useBuiltInMelbourneLocations);
     const locationFilterEnabled = $derived.by(() => { void docState.version; return readNearbyLocationFilterEnabled(); });
-    const origin = $derived<Coordinates | null>(locationFilterEnabled && savedLocation ? { latitude: savedLocation.latitude, longitude: savedLocation.longitude } : null);
-    const originLabel = $derived(savedLocation ? savedLocation.source === 'gps' ? 'Last GPS location' : savedLocation.source === 'suburb' ? `${savedLocation.label} · approximate suburb centre` : `${savedLocation.label} · saved location` : '');
-    const accuracy = $derived(savedLocation?.accuracy ?? null);
+    const startingState = $derived(effectiveStartingFilter(savedLocation, locationFilterEnabled, useBuiltInLocations));
+    const effectiveFilterEnabled = $derived(startingState.filterEnabled);
+    const effectiveSavedLocation = $derived(startingState.location);
+    const origin = $derived<Coordinates | null>(effectiveFilterEnabled && effectiveSavedLocation ? { latitude: effectiveSavedLocation.latitude, longitude: effectiveSavedLocation.longitude } : null);
+    const originLabel = $derived(effectiveSavedLocation ? effectiveSavedLocation.source === 'gps' ? 'Last GPS location' : effectiveSavedLocation.source === 'suburb' ? `${effectiveSavedLocation.label} · approximate suburb centre` : `${effectiveSavedLocation.label} · saved location` : '');
+    const accuracy = $derived(effectiveSavedLocation?.accuracy ?? null);
     let locating = $state(false);
     let locationError = $state('');
     let showLocationDetails = $state(false);
@@ -83,7 +88,7 @@
     }
     let showHotSuburbs = $state(false);
     const hotSuburbIds = $derived.by(() => { void docState.version; return readHotSuburbIds(); });
-    const hotSuburbs = $derived(hotSuburbIds.flatMap(id => { const suburb = suburbById.get(id); return suburb ? [suburb] : []; }));
+    const hotSuburbs = $derived(useBuiltInLocations ? hotSuburbIds.flatMap(id => { const suburb = suburbById.get(id); return suburb ? [suburb] : []; }) : []);
     let showLocations = $state(false);
     let name = $state('');
     let address = $state('');
@@ -96,7 +101,7 @@
     let deleteTarget = $state<RetailLocation | null>(null);
     let requestVersion = 0;
     onDestroy(() => { requestVersion++; });
-    const startingLocationKey = $derived(JSON.stringify([savedLocation, locationFilterEnabled]));
+    const startingLocationKey = $derived(JSON.stringify([effectiveSavedLocation, effectiveFilterEnabled]));
 
     $effect(() => {
         // Restore local persistence and follow remote updates without writing defaults back to Yjs.
@@ -123,7 +128,7 @@
         if (!commitState.isHistorical) setLocationOptionalTag(tag, false);
     }
     const customStartingPoints = $derived(customLocations.filter(location => location.startingPoint === true));
-    const locations = $derived([...catalogue.locations, ...suburbLocations, ...customLocations] as RetailLocation[]);
+    const locations = $derived(activeLocations(customLocations, useBuiltInLocations));
     const availableTags = $derived.by(() => {
         const tags = availableLocationTags(locations);
         for (const tag of locationOptionalTags) {
@@ -134,6 +139,7 @@
     let tagQuery = $state('');
     let showAllTags = $state(false);
     let selectedTag = $state<string | null>(null);
+    const activeSelectedTag = $derived(selectedTag && availableTags.some(entry => entry.tag === selectedTag) ? selectedTag : null);
     let tagLocationsPanel = $state<HTMLElement>();
     let radiusFilters = $state<HTMLElement>();
     async function scrollToRadius() {
@@ -141,7 +147,7 @@
         await tick();
         radiusFilters?.scrollIntoView({ block: 'start', behavior: 'smooth' });
     }
-    const selectedTagLocations = $derived(selectedTag ? locations.filter(location => matchingLocationTags([selectedTag!], location).length > 0)
+    const selectedTagLocations = $derived(activeSelectedTag ? locations.filter(location => matchingLocationTags([activeSelectedTag], location).length > 0)
         .sort((a, b) => a.name.localeCompare(b.name) || (a.address ?? '').localeCompare(b.address ?? '')) : []);
     async function selectTag(tag: string) {
         selectedTag = tag;
@@ -184,7 +190,7 @@
         if (!commitState.isHistorical) setErrandItemPaused(id, paused);
     }
     const completedChecklist = $derived(checklist.filter(row => row.done));
-    const stops = $derived(!locationFilterEnabled || origin ? nearbyStops(locations, origin, radius, errands) : []);
+    const stops = $derived(!effectiveFilterEnabled || origin ? nearbyStops(locations, origin, radius, errands) : []);
     let showHashtagGrouping = $state(false);
     let selectedNearbyTag = $state<string | null>(null);
     const nearbyPills = $derived(nearbyListPills(stops, errands, previewLimit, recentlyModifiedFirst));
@@ -218,7 +224,7 @@
     const dayPlan = $derived(planDayStops({ stops: stopsForDay, errands, isLocationOptional: isLocationOptionalErrand, places: errandPlaces, visits: nearbyDay.visited, order: nearbyDay.order, added: addedStops }));
     let rearrangeView = $state(true);
     /** The distance filter is on but no starting point is chosen yet. */
-    const needsOrigin = $derived(locationFilterEnabled && !origin);
+    const needsOrigin = $derived(effectiveFilterEnabled && !origin);
     const dayStopKeys = $derived(new Set([...dayPlan.stops.map(stop => stop.key), ...visitedKeys]));
     function addStop(stop: { key: string; name: string; locationId?: string }) {
         if (!commitState.isHistorical) addNearbyDayStop(stop, dayPlan.stops.map(planned => planned.key));
@@ -486,7 +492,7 @@
                     {#if stop.location && !customIds.has(stop.location.id) && stop.location.source}<a class="source" href={stop.location.source} target="_blank" rel="noopener noreferrer">Location source ↗</a>{/if}
                 </article>
 {/snippet}
-{#if showHotSuburbs}
+{#if showHotSuburbs && useBuiltInLocations}
     <HotSuburbsScreen initialIds={hotSuburbIds} onBack={() => showHotSuburbs = false} onSave={saveHotSuburbs} />
 {:else}
 <div class="nearby-screen">
@@ -549,8 +555,8 @@
         {#each includeErrors as error}<p role="alert" class="error">{error}</p>{/each}
         <section class="position">
             <div class="location-shortcuts">
-                <button class="suburb-shortcut no-filter-shortcut" class:active={!locationFilterEnabled}
-                    aria-pressed={!locationFilterEnabled} disabled={commitState.isHistorical}
+                <button class="suburb-shortcut no-filter-shortcut" class:active={!effectiveFilterEnabled}
+                    aria-pressed={!effectiveFilterEnabled} disabled={commitState.isHistorical}
                     title="Show all matching errands without a location filter" onclick={selectNoFilter}>No filter</button>
                 <button class="primary location-icon" onclick={useGps} disabled={locating || commitState.isHistorical}
                     aria-label={locating ? 'Finding your location…' : origin ? 'Update my location' : 'Use my location'}
@@ -558,22 +564,26 @@
                     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2" /><path d="M12 2v3m0 14v3M2 12h3m14 0h3" /></svg>
                 </button>
                 {#each hotSuburbs as suburb (suburb.id)}
-                    <button class="suburb-shortcut" class:active={locationFilterEnabled && savedLocation?.source === 'suburb' && savedLocation.label === suburb.name}
-                        aria-pressed={locationFilterEnabled && savedLocation?.source === 'suburb' && savedLocation.label === suburb.name}
+                    <button class="suburb-shortcut" class:active={effectiveFilterEnabled && effectiveSavedLocation?.source === 'suburb' && effectiveSavedLocation.label === suburb.name}
+                        aria-pressed={effectiveFilterEnabled && effectiveSavedLocation?.source === 'suburb' && effectiveSavedLocation.label === suburb.name}
                         disabled={commitState.isHistorical} title={`Start near ${suburb.name} centre`} onclick={() => selectSuburb(suburb)}>{suburb.name}</button>
                 {/each}
                 {#each customStartingPoints as location (location.id)}
-                    <button class="suburb-shortcut custom-starting-point" class:active={locationFilterEnabled && savedLocation?.source === 'custom' && savedLocation.customLocationId === location.id}
-                        aria-pressed={locationFilterEnabled && savedLocation?.source === 'custom' && savedLocation.customLocationId === location.id}
+                    <button class="suburb-shortcut custom-starting-point" class:active={effectiveFilterEnabled && effectiveSavedLocation?.source === 'custom' && effectiveSavedLocation.customLocationId === location.id}
+                        aria-pressed={effectiveFilterEnabled && effectiveSavedLocation?.source === 'custom' && effectiveSavedLocation.customLocationId === location.id}
                         disabled={commitState.isHistorical} title={`Start near ${location.name}`} onclick={() => selectCustomLocation(location.id)}>{location.name}</button>
                 {/each}
-                <button class="location-icon" disabled={commitState.isHistorical} onclick={() => showHotSuburbs = true} aria-label="Edit hot suburbs" title="Edit hot suburbs">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m16 3 5 5-12 12-6 1 1-6zM13 6l5 5" /></svg>
-                </button>
+                {#if useBuiltInLocations}
+                    <button class="location-icon" disabled={commitState.isHistorical} onclick={() => showHotSuburbs = true} aria-label="Edit hot suburbs" title="Edit hot suburbs">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m16 3 5 5-12 12-6 1 1-6zM13 6l5 5" /></svg>
+                    </button>
+                {/if}
             </div>
             <div class="location-details-controls">
-                <HelpText label="Help with starting location"><p class="hint">Choose No filter to show matching errands at any distance, without a starting location. Choose GPS or a starting-point pill to filter by distance again. Under Locations, add or edit a place anywhere in the world and turn on Available as a starting point to show its pill beside the suburbs. Its hashtags still work as an errand destination. Your starting location and filter choice sync across your devices.</p></HelpText>
-                {#if locationFilterEnabled && savedLocation}
+                <HelpText label="Help with starting location"><p class="hint">{useBuiltInLocations
+                    ? 'Choose No filter to show matching errands at any distance, without a starting location. Choose GPS or a starting-point pill to filter by distance again. Under Locations, add or edit a place anywhere in the world and turn on Available as a starting point to show its pill beside the suburbs. Its hashtags still work as an errand destination. Your starting location and filter choice sync across your devices.'
+                    : 'Choose No filter to show matching errands at any distance, without a starting location. Choose GPS or a starting-point pill to filter by distance again. Under Locations, add or edit a place anywhere in the world and turn on Available as a starting point to show its pill here. Its hashtags still work as an errand destination. Your starting location and filter choice sync across your devices.'}</p></HelpText>
+                {#if effectiveFilterEnabled && effectiveSavedLocation}
                     <button class="location-details-toggle" onclick={() => showLocationDetails = !showLocationDetails}
                         aria-label={showLocationDetails ? 'Hide location details' : 'Show location details'}
                         title={showLocationDetails ? 'Hide location details' : 'Show location details'}
@@ -583,9 +593,9 @@
                 {/if}
             </div>
             {#if locationError}<p role="alert" class="error">{locationError}</p>{/if}
-            <div id="starting-location-details" hidden={!locationFilterEnabled || !showLocationDetails}>
+            <div id="starting-location-details" hidden={!effectiveFilterEnabled || !showLocationDetails}>
                 {#if origin}<p class="origin">{originLabel}{accuracy !== null ? ` · GPS accuracy approximately ${Math.round(accuracy)} m` : ''}</p>{/if}
-                {#if locationFilterEnabled && savedLocation}<p class="hint">Last updated: {new Date(savedLocation.updatedAt).toLocaleString()}</p>{/if}
+                {#if effectiveFilterEnabled && effectiveSavedLocation}<p class="hint">Last updated: {new Date(effectiveSavedLocation.updatedAt).toLocaleString()}</p>{/if}
             </div>
         </section>
 
@@ -593,7 +603,9 @@
         {#if showLocations}
             <section class="custom">
                 <h2>{editingId ? 'Edit location' : 'Add a location'}</h2>
-                <HelpText label="Help with custom location hashtags"><p class="hint">Add any shop or place with latitude, longitude and matching hashtags such as #postoffice, #pharmacy or #home. Turn on Available as a starting point to add its pill beside the suburbs. A #coles or #woolworths location also matches #supermarket automatically.</p></HelpText>
+                <HelpText label="Help with custom location hashtags"><p class="hint">{useBuiltInLocations
+                    ? 'Add any shop or place with latitude, longitude and matching hashtags such as #postoffice, #pharmacy or #home. Turn on Available as a starting point to add its pill beside the suburbs. A #coles or #woolworths location also matches #supermarket automatically.'
+                    : 'Add any shop or place with latitude, longitude and matching hashtags such as #postoffice, #pharmacy or #home. Turn on Available as a starting point to show its pill at the top. A #coles or #woolworths location also matches #supermarket automatically.'}</p></HelpText>
                 <form onsubmit={(event) => { event.preventDefault(); saveLocation(); }}>
                     <fieldset disabled={commitState.isHistorical}>
                         <label>Name<input bind:value={name} required placeholder="My local pharmacy" /></label>
@@ -615,7 +627,7 @@
                 {:else}<p class="hint">No custom locations yet.</p>{/each}
             </section>
         {:else}
-            <div class="filters" bind:this={radiusFilters}>{#if locationFilterEnabled}<label>Within <select bind:value={radius}>{#each [1, 2, 5, 10, 25, 50] as km}<option value={km}>{km} km</option>{/each}</select></label>{:else}<p class="hint">No filter · Matching errands at any distance</p>{/if}</div>
+            <div class="filters" bind:this={radiusFilters}>{#if effectiveFilterEnabled}<label>Within <select bind:value={radius}>{#each [1, 2, 5, 10, 25, 50] as km}<option value={km}>{km} km</option>{/each}</select></label>{:else}<p class="hint">No filter · Matching errands at any distance</p>{/if}</div>
             {#if pausedTags.length || pausedErrands.length}
                 <details class="paused-errands">
                     <summary>Paused errands ({pausedGroups.length})</summary>
@@ -637,7 +649,7 @@
                         {#each group.rows as row (row.errand.item.id)}
                             <li class="checklist-row" class:completed={row.done}>
                                 {#if row.errand.inclusion}<span class="note-mark" aria-label={`${row.errand.inclusion.type === 'calendar' ? 'Calendar' : 'Bills'} inclusion`} title="Manage this entry in Simple Todo">↗</span>{:else if row.errand.item.note}<span class="note-mark" aria-label="Note">📝</span>{:else}<input type="checkbox" checked={row.done} disabled={commitState.isHistorical} aria-label={`Completed: ${row.errand.item.name}`} onchange={(event) => setTaskDone(row.errand.item.id, event.currentTarget.checked)} />{/if}
-                                <button class="errand" onclick={() => openErrand(row.errand)}><span>{row.errand.item.name}</span><small>{errandLocation(row.errand)}{row.errand.inclusion ? ' · ' + (row.errand.inclusion.type === 'calendar' ? 'Calendar' : 'Bills') : row.errand.item.note ? ' · Note' : ''}</small>{#if !row.done && isLocationOptionalErrand(row.errand) && !locationIds.has(row.errand.item.id)}<small>{errandPlaces[row.errand.item.id] ? `At ${errandPlaces[row.errand.item.id]}` : `${locationOptionalTag(row.errand) === 'bank' ? 'Choose a bank or ATM' : 'Choose a place'} under Trip stops.`}</small>{:else if !row.done && (origin || !locationFilterEnabled) && !nearbyIds.has(row.errand.item.id)}<small>{locationFilterEnabled && supportedIds.has(row.errand.item.id) ? `No match within ${radius} km.` : 'No matching location in the database.'}</small>{/if}</button>
+                                <button class="errand" onclick={() => openErrand(row.errand)}><span>{row.errand.item.name}</span><small>{errandLocation(row.errand)}{row.errand.inclusion ? ' · ' + (row.errand.inclusion.type === 'calendar' ? 'Calendar' : 'Bills') : row.errand.item.note ? ' · Note' : ''}</small>{#if !row.done && isLocationOptionalErrand(row.errand) && !locationIds.has(row.errand.item.id)}<small>{errandPlaces[row.errand.item.id] ? `At ${errandPlaces[row.errand.item.id]}` : `${locationOptionalTag(row.errand) === 'bank' ? 'Choose a bank or ATM' : 'Choose a place'} under Trip stops.`}</small>{:else if !row.done && (origin || !effectiveFilterEnabled) && !nearbyIds.has(row.errand.item.id)}<small>{effectiveFilterEnabled && supportedIds.has(row.errand.item.id) ? `No match within ${radius} km.` : 'No matching location in the database.'}</small>{/if}</button>
                                 {#if !row.done}<button class="pause-task" disabled={commitState.isHistorical} onclick={() => pauseItem(row.errand.item.id, true)} aria-label={`Pause ${row.errand.item.name}`} title="Pause this errand"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></svg></button>{/if}
                                 <button class="dismiss-task" disabled={commitState.isHistorical} onclick={() => dismissTask(row.errand.item.id)} aria-label={`Dismiss from errands: ${row.errand.item.name}`} title="Dismiss from errands">×</button>
                             </li>
@@ -657,7 +669,7 @@
                             <span>Rearrange</span>
                         </button>
                     </div>
-                    <p class="coverage" aria-live="polite">{coveredCount} of {errandGroupsAll.length} errand{errandGroupsAll.length === 1 ? '' : 's'} covered by {dayPlan.stops.length} stop{dayPlan.stops.length === 1 ? '' : 's'} {needsOrigin ? 'until you choose a starting point' : locationFilterEnabled ? `within ${radius} km` : 'without a distance limit'}.</p>
+                    <p class="coverage" aria-live="polite">{coveredCount} of {errandGroupsAll.length} errand{errandGroupsAll.length === 1 ? '' : 's'} covered by {dayPlan.stops.length} stop{dayPlan.stops.length === 1 ? '' : 's'} {needsOrigin ? 'until you choose a starting point' : effectiveFilterEnabled ? `within ${radius} km` : 'without a distance limit'}.</p>
                     <HelpText label="Help with trip stops"><p class="hint">A short set of places covering your errands, so you go to each place only once. Drag a stop’s handle to put stops in the order you’ll visit them. Tap Visited when you leave a place: errands you didn’t finish there move to another matching place, and the place is only suggested again for them if nowhere else covers them (shown in orange). Tap Visited again on an orange stop if you still couldn’t finish, and those errands move to Unavailable. New errands can still go to a place you visited. For #errand, #bank and other location-free errands, type where you’ll do them; places you used before for the same hashtag are suggested. The trip has no time limit: tap New trip when you want a fresh start. The plan updates live and syncs across your devices.</p></HelpText>
                     {#if errands.length === 0}<p class="empty">{pausedErrands.length ? 'Your remaining errands are paused.' : 'Add location hashtags to an unchecked todo, note or list name to find places to go.'}</p>{/if}
                     {#if needsPlaceGroups.length}
@@ -709,11 +721,11 @@
                     {/if}
                     {#if dayPlan.unavailable.length && !needsOrigin}
                         <div class="unavailable">
-                            <h3>{locationFilterEnabled ? 'Items without a nearby match' : 'Items without a matching location'} ({groupErrands(dayPlan.unavailable.map(errand => ({ errand }))).length})</h3>
+                            <h3>{effectiveFilterEnabled ? 'Items without a nearby match' : 'Items without a matching location'} ({groupErrands(dayPlan.unavailable.map(errand => ({ errand }))).length})</h3>
                             <ul class="errand-groups">{#each groupErrands(dayPlan.unavailable.map(errand => ({ errand }))) as group (group.id)}
                                 {#snippet errandRows()}
                                     {#each group.rows as { errand } (errand.item.id)}<li>
-                                        <button class="errand" onclick={() => openErrand(errand)}><span>{errand.item.name}</span><small>{errand.list.name}{errand.inclusion ? ' · ' + (errand.inclusion.type === 'calendar' ? 'Calendar' : 'Bills') : errand.item.note ? ' · Note' : ''}</small><small>{locationFilterEnabled && supportedIds.has(errand.item.id) ? `No match within ${radius} km. Try a larger radius.` : 'No matching location in the database. Add a place in Locations.'}</small></button>
+                                        <button class="errand" onclick={() => openErrand(errand)}><span>{errand.item.name}</span><small>{errand.list.name}{errand.inclusion ? ' · ' + (errand.inclusion.type === 'calendar' ? 'Calendar' : 'Bills') : errand.item.note ? ' · Note' : ''}</small><small>{effectiveFilterEnabled && supportedIds.has(errand.item.id) ? `No match within ${radius} km. Try a larger radius.` : 'No matching location in the database. Add a place in Locations.'}</small></button>
                                     </li>{/each}
                                 {/snippet}
                                 {@render errandGroup(group, errandRows)}
@@ -759,29 +771,35 @@
         </details>
         <details class="available-tags">
             <summary>Available location hashtags</summary>
-            <HelpText label="Help with location hashtags"><p class="hint">Add these hashtags to a list name to match its todos and notes, or tag individual items. Item errand hashtags take precedence over list hashtags. Unrelated hashtags such as #urgent still inherit the list’s errand hashtags. Your location-free errand hashtags also appear here. Counts cover all locations in the database, including your saved places. #supermarket matches Coles, Woolworths and Aldi.</p></HelpText>
-            <HelpText label="Help with suburb hashtags"><p class="hint">Melbourne suburbs are also available: #brunswick, #richmond or #brunswickeast. Suburb hashtags point to approximate suburb centres; remove spaces from multi-word names.</p></HelpText>
-            <label class="tag-search">Find a location hashtag<input type="search" bind:value={tagQuery} placeholder="e.g. bunnings, brunswick or st kilda" /></label>
-            {#if selectedTag}
-                <section class="tag-locations" bind:this={tagLocationsPanel} aria-label={`Locations matching #${selectedTag}`}>
-                    <div class="checklist-heading"><h2>#{selectedTag} · {selectedTagLocations.length} locations</h2><button aria-label="Close location list" onclick={() => selectedTag = null}>×</button></div>
-                    <button disabled={commitState.isHistorical} onclick={() => { if (selectedTag) pauseTag(selectedTag, !pausedTags.includes(selectedTag)); }}>{pausedTags.includes(selectedTag) ? 'Resume all' : 'Pause all'} #{selectedTag} errands</button>
+            <HelpText label="Help with location hashtags"><p class="hint">{useBuiltInLocations
+                ? 'Add these hashtags to a list name to match its todos and notes, or tag individual items. Item errand hashtags take precedence over list hashtags. Unrelated hashtags such as #urgent still inherit the list’s errand hashtags. Your location-free errand hashtags also appear here. Counts cover all locations in the database, including your saved places. #supermarket matches Coles, Woolworths and Aldi.'
+                : 'Add these hashtags to a list name to match its todos and notes, or tag individual items. Item errand hashtags take precedence over list hashtags. Unrelated hashtags such as #urgent still inherit the list’s errand hashtags. Your location-free errand hashtags also appear here. Counts cover your saved locations. #supermarket matches saved Coles, Woolworths and Aldi places.'}</p></HelpText>
+            {#if useBuiltInLocations}
+                <HelpText label="Help with suburb hashtags"><p class="hint">Melbourne suburbs are also available: #brunswick, #richmond or #brunswickeast. Suburb hashtags point to approximate suburb centres; remove spaces from multi-word names.</p></HelpText>
+            {/if}
+            <label class="tag-search">Find a location hashtag<input type="search" bind:value={tagQuery} placeholder={useBuiltInLocations ? 'e.g. bunnings, brunswick or st kilda' : 'Filter your hashtags'} /></label>
+            {#if activeSelectedTag}
+                <section class="tag-locations" bind:this={tagLocationsPanel} aria-label={`Locations matching #${activeSelectedTag}`}>
+                    <div class="checklist-heading"><h2>#{activeSelectedTag} · {selectedTagLocations.length} locations</h2><button aria-label="Close location list" onclick={() => selectedTag = null}>×</button></div>
+                    <button disabled={commitState.isHistorical} onclick={() => { if (activeSelectedTag) pauseTag(activeSelectedTag, !pausedTags.includes(activeSelectedTag)); }}>{pausedTags.includes(activeSelectedTag) ? 'Resume all' : 'Pause all'} #{activeSelectedTag} errands</button>
                     <ul class="tag-location-list">
                         {#each selectedTagLocations as location (location.id)}
                             <li><div><strong>{location.name}</strong>{#if location.address}<p>{location.address}</p>{/if}</div><a href={directions(location)} target="_blank" rel="noopener noreferrer" aria-label={`Directions to ${location.name}`}>Directions ↗</a></li>
-                        {:else}<li class="hint">{locationOptionalTags.includes(selectedTag) ? 'Choose the destination yourself. These tasks appear nearby without saved locations.' : 'No locations for this hashtag.'}</li>{/each}
+                        {:else}<li class="hint">{locationOptionalTags.includes(activeSelectedTag) ? 'Choose the destination yourself. These tasks appear nearby without saved locations.' : 'No locations for this hashtag.'}</li>{/each}
                     </ul>
                 </section>
             {/if}
             <ul class="tag-list">
                 {#each visibleTags as entry (entry.tag)}
-                    <li><button class:chosen={selectedTag === entry.tag} aria-pressed={selectedTag === entry.tag} onclick={() => selectTag(entry.tag)}><strong>#{entry.tag}</strong><span>{#if locationOptionalTags.includes(entry.tag)}No location needed{:else}{entry.count} location{entry.count === 1 ? '' : 's'}{/if}</span></button></li>
+                    <li><button class:chosen={activeSelectedTag === entry.tag} aria-pressed={activeSelectedTag === entry.tag} onclick={() => selectTag(entry.tag)}><strong>#{entry.tag}</strong><span>{#if locationOptionalTags.includes(entry.tag)}No location needed{:else}{entry.count} location{entry.count === 1 ? '' : 's'}{/if}</span></button></li>
                 {:else}<li>{availableTags.length ? 'No matching hashtags.' : 'No location hashtags yet. Add a place in Locations.'}</li>{/each}
             </ul>
             {#if !tagQuery.trim() && availableTags.length > 12}<button onclick={() => showAllTags = !showAllTags}>{showAllTags ? 'Show fewer hashtags' : `Show all ${availableTags.length} hashtags`}</button>{/if}
             <HelpText label="Help with tagging tasks and lists"><p class="hint">For example: name a list “Shopping #supermarket”, or tag one item “Buy milk #coles”. New location hashtags appear here automatically.</p></HelpText>
         </details>
-        <footer>{catalogue.locations.length} pre-recorded Melbourne locations · <a href={catalogue.source} target="_blank" rel="noopener noreferrer">{catalogue.attribution}</a> · <a href={catalogue.licenseUrl} target="_blank" rel="noopener noreferrer">{catalogue.license}</a><p>Catalogue retrieved: {catalogue.retrievedAt}. Store openings and closures may need manual updates.</p><p>{suburbLocations.length} suburb centres · <a href={suburbCatalogue.source} target="_blank" rel="noopener noreferrer">{suburbCatalogue.attribution}</a> · <a href={suburbCatalogue.licenseUrl} target="_blank" rel="noopener noreferrer">{suburbCatalogue.license}</a></p></footer>
+        {#if useBuiltInLocations}
+            <footer>{catalogue.locations.length} pre-recorded Melbourne locations · <a href={catalogue.source} target="_blank" rel="noopener noreferrer">{catalogue.attribution}</a> · <a href={catalogue.licenseUrl} target="_blank" rel="noopener noreferrer">{catalogue.license}</a><p>Catalogue retrieved: {catalogue.retrievedAt}. Store openings and closures may need manual updates.</p><p>{suburbLocations.length} suburb centres · <a href={suburbCatalogue.source} target="_blank" rel="noopener noreferrer">{suburbCatalogue.attribution}</a> · <a href={suburbCatalogue.licenseUrl} target="_blank" rel="noopener noreferrer">{suburbCatalogue.license}</a></p></footer>
+        {/if}
     </main>
 </div>
 {#if deleteTarget}<ConfirmDialog message={`Delete “${deleteTarget.name}”?`} confirmLabel="Delete" isDanger={true} onConfirm={removeLocation} onCancel={() => deleteTarget = null} />{/if}
