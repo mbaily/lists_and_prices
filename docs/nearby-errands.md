@@ -78,7 +78,18 @@ named stop. Turn the setting on to re-enable the bundled Melbourne shops and
 suburbs immediately without reloading. This preference is saved per user in browser
 storage on the current device and is not synced or included in backups.
 
-Open **🚗 Nearby errands** from the home header. Add a hashtag to a todo, for
+Open **🚗 Nearby errands** from the home header. A sticky section index bar right
+below the header shows the page sections in order (**Nearby**, **Filter**,
+**Choose place** when waiting, **Trip stops**, **Tasks**, **Paused** and
+**Alternatives** when present, **Locations**, **Location-free**, and **Hashtags**)
+with live counts, highlighting whichever section is in view as you scroll. Tapping
+any index chip (or **↑ Top** in the header) jumps immediately to that section,
+auto-opening collapsed sections and briefly highlighting the target. **Locations**
+and **Location-free errand hashtags** are collapsible sections on the same page
+rather than replacing your errands; tapping **Edit** on a saved location jumps
+directly to the Edit form and focuses its name field.
+
+Add a hashtag to a todo, for
 example `Milk #supermarket`, `Coffee #coles`, `Bread #woolworths` or `Socks #kmart`.
 Press the **location icon** and allow browser location access, or tap a hot suburb
 pill to start at its centre. Use the **edit icon** to open **Hot suburbs**, where

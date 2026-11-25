@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { createApp, componentFunctions, transpile, root } from './helpers/app.mjs';
+
+test('buildNearbyIndex orders sections top-to-bottom and includes optional sections only when non-empty', () => {
+    const app = createApp();
+    try {
+        const { buildNearbyIndex } = app.load('src/lib/nearbyIndex.ts');
+        const minimal = buildNearbyIndex({
+            needsPlace: 0,
+            stops: 2,
+            tasks: 4,
+            paused: 0,
+            hasPaused: false,
+            alternatives: 0,
+            locations: 1,
+            locationFree: 2
+        });
+        assert.deepEqual(minimal, [
+            { id: 'nearby', label: 'Nearby' },
+            { id: 'filter', label: 'Filter' },
+            { id: 'trip-stops', label: 'Trip stops (2)' },
+            { id: 'tasks', label: 'Tasks (4)' },
+            { id: 'locations', label: 'Locations (1)' },
+            { id: 'location-free', label: 'Location-free (2)' },
+            { id: 'hashtags', label: 'Hashtags' }
+        ]);
+
+        const full = buildNearbyIndex({
+            needsPlace: 3,
+            stops: 1,
+            tasks: 5,
+            paused: 2,
+            hasPaused: true,
+            alternatives: 4,
+            locations: 0,
+            locationFree: 3
+        });
+        assert.deepEqual(full.map(item => item.id), [
+            'nearby', 'filter', 'choose-place', 'trip-stops', 'tasks',
+            'paused', 'alternatives', 'locations', 'location-free', 'hashtags'
+        ]);
+        assert.equal(full[2].label, 'Choose place (3)');
+        assert.equal(full[5].label, 'Paused (2)');
+        assert.equal(full[6].label, 'Alternatives (4)');
+    } finally {
+        app.dispose();
+    }
+});
+
+test('activeNearbySection tracks scroll position and picks the last section at the bottom', () => {
+    const app = createApp();
+    try {
+        const { buildNearbyIndex, activeNearbySection } = app.load('src/lib/nearbyIndex.ts');
+        const items = buildNearbyIndex({
+            needsPlace: 1, stops: 2, tasks: 3, paused: 0, hasPaused: false, alternatives: 0, locations: 1, locationFree: 2
+        });
+        assert.equal(activeNearbySection(items, { nearby: 0, filter: 120, 'choose-place': 300, 'trip-stops': 280 }, false), 'nearby');
+        assert.equal(activeNearbySection(items, { nearby: -200, filter: -40, 'choose-place': 20, 'trip-stops': 180, tasks: 500 }, false), 'choose-place');
+        assert.equal(activeNearbySection(items, { nearby: -600, filter: -450, 'choose-place': -300, 'trip-stops': -150, tasks: 10 }, false), 'tasks');
+        assert.equal(activeNearbySection(items, { nearby: -900, hashtags: 400 }, true), 'hashtags');
+    } finally {
+        app.dispose();
+    }
+});
+
+test('jumpToSection, editLocation and selectTag auto-open sections and jump immediately without smooth scroll', async () => {
+    const screenSource = readFileSync(path.join(root, 'src/lib/components/NearbyErrandsScreen.svelte'), 'utf8');
+    assert.ok(!screenSource.includes("behavior: 'smooth'"), 'NearbyErrandsScreen must jump immediately without smooth scroll');
+
+    const focused = [];
+    const chipScrolls = [];
+    const makeEl = (top) => ({ getBoundingClientRect: () => ({ top }) });
+    const state = {
+        mainEl: { scrollTop: 500, getBoundingClientRect: () => ({ top: 100 }) },
+        indexBarEl: {
+            querySelector: (selector) => ({
+                scrollIntoView: (opts) => chipScrolls.push([selector, opts])
+            })
+        },
+        nearbySectionEl: makeEl(100),
+        filterSectionEl: makeEl(250),
+        choosePlaceEl: makeEl(400),
+        todaysStopsEl: makeEl(380),
+        tasksSectionEl: makeEl(700),
+        pausedSectionEl: makeEl(900),
+        alternativesSectionEl: makeEl(1000),
+        locationsSectionEl: makeEl(1150),
+        locationFormEl: makeEl(1180),
+        locationNameInput: { focus: (opts) => focused.push(opts) },
+        locationFreeSectionEl: makeEl(1400),
+        availableTagsSectionEl: makeEl(1600),
+        tagLocationsPanel: makeEl(1680),
+        showPaused: false,
+        showAlternatives: false,
+        showLocations: false,
+        showLocationFree: false,
+        showAvailableTags: false,
+        activeSection: 'nearby',
+        highlightedTarget: null,
+        highlightTimer: null,
+        suppressSpyUntil: 0,
+        selectedTag: null,
+        editingId: null, name: '', address: '', tags: '', startingPoint: false, latitude: '', longitude: '', formError: '',
+        tick: async () => {},
+        queueMicrotask: (fn) => fn(),
+        setTimeout: () => 1,
+        clearTimeout: () => {}
+    };
+    const code = componentFunctions('src/lib/components/NearbyErrandsScreen.svelte', [
+        'pulseHighlight', 'jumpToElement', 'scrollIndexChipIntoView', 'sectionElement', 'jumpToSection', 'jumpToTop', 'editLocation', 'selectTag'
+    ]);
+    const handlers = new Function('state', `with(state) { ${transpile(code)}; return { jumpToSection, jumpToTop, editLocation, selectTag }; }`)(state);
+
+    await handlers.jumpToSection('locations');
+    assert.equal(state.showLocations, true);
+    assert.equal(state.activeSection, 'locations');
+    assert.equal(state.highlightedTarget, 'locations');
+    assert.equal(state.mainEl.scrollTop, 1150 - 100 + 500 - 8);
+    assert.deepEqual(chipScrolls.at(-1), ['[data-index-id="locations"]', { block: 'nearest', inline: 'nearest', behavior: 'instant' }]);
+
+    await handlers.jumpToSection('location-free');
+    assert.equal(state.showLocationFree, true);
+    assert.equal(state.activeSection, 'location-free');
+
+    await handlers.editLocation({ id: 'custom-1', name: 'Local Shop', address: '1 Main St', tags: ['shop'], latitude: -37.8, longitude: 144.9, startingPoint: true });
+    assert.equal(state.editingId, 'custom-1');
+    assert.equal(state.name, 'Local Shop');
+    assert.equal(state.highlightedTarget, 'location-form');
+    assert.deepEqual(focused, [{ preventScroll: true }]);
+
+    await handlers.selectTag('shop');
+    assert.equal(state.selectedTag, 'shop');
+    assert.equal(state.showAvailableTags, true);
+    assert.equal(state.highlightedTarget, 'tag-locations');
+
+    handlers.jumpToTop();
+    assert.equal(state.mainEl.scrollTop, 0);
+    assert.equal(state.activeSection, 'nearby');
+});
