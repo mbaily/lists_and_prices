@@ -78,12 +78,12 @@ named stop. Turn the setting on to re-enable the bundled Melbourne shops and
 suburbs immediately without reloading. This preference is saved per user in browser
 storage on the current device and is not synced or included in backups.
 
-Open **🚗 Nearby errands** from the home header. A sticky section index bar right
-below the header shows the page sections in order (**Nearby**, **Filter**,
-**Choose place** when waiting, **Trip stops**, **Tasks**, **Paused** and
-**Alternatives** when present, **Locations**, **Location-free**, and **Hashtags**)
-with live counts, highlighting whichever section is in view as you scroll. Tapping
-any index chip (or **↑ Top** in the header) jumps immediately to that section,
+Open **🚗 Nearby errands** from the home header. A single sticky icon bar at the
+top keeps the **←** Back button on the left alongside icon index pills for each
+section in order (**Top**, **Filter**, **Choose place** when waiting, **Trip
+stops**, **Tasks**, **Paused** and **Alternatives** when present, **Locations**,
+**Location-free**, and **Hashtags**), highlighting whichever section is in view
+as you scroll. Tapping any icon pill jumps immediately to that section,
 auto-opening collapsed sections and briefly highlighting the target. **Locations**
 and **Location-free errand hashtags** are collapsible sections on the same page
 rather than replacing your errands; tapping **Edit** on a saved location jumps

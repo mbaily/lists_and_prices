@@ -19,7 +19,7 @@ test('buildNearbyIndex orders sections top-to-bottom and includes optional secti
             locationFree: 2
         });
         assert.deepEqual(minimal, [
-            { id: 'nearby', label: 'Nearby' },
+            { id: 'nearby', label: 'Top' },
             { id: 'filter', label: 'Filter' },
             { id: 'trip-stops', label: 'Trip stops (2)' },
             { id: 'tasks', label: 'Tasks (4)' },
@@ -69,6 +69,8 @@ test('activeNearbySection tracks scroll position and picks the last section at t
 test('jumpToSection, editLocation and selectTag auto-open sections and jump immediately without smooth scroll', async () => {
     const screenSource = readFileSync(path.join(root, 'src/lib/components/NearbyErrandsScreen.svelte'), 'utf8');
     assert.ok(!screenSource.includes("behavior: 'smooth'"), 'NearbyErrandsScreen must jump immediately without smooth scroll');
+    assert.ok(!screenSource.includes('<header>'), 'Top bar is replaced by the single icon index bar');
+    assert.ok(screenSource.includes('class="top-index-bar"'), 'Single top index bar renders back button and icon pills');
 
     const focused = [];
     const chipScrolls = [];

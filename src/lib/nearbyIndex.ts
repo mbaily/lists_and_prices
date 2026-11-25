@@ -29,7 +29,7 @@ export interface NearbyIndexCounts {
 /** Section chips in exact top-to-bottom page order, omitting empty optional sections. */
 export function buildNearbyIndex(counts: NearbyIndexCounts): NearbyIndexItem[] {
     const items: NearbyIndexItem[] = [
-        { id: 'nearby', label: 'Nearby' },
+        { id: 'nearby', label: 'Top' },
         { id: 'filter', label: 'Filter' },
     ];
     if (counts.needsPlace > 0) items.push({ id: 'choose-place', label: `Choose place (${counts.needsPlace})` });

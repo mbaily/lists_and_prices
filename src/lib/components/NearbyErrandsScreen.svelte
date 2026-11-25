@@ -629,18 +629,40 @@
     <HotSuburbsScreen initialIds={hotSuburbIds} onBack={() => showHotSuburbs = false} onSave={saveHotSuburbs} />
 {:else}
 <div class="nearby-screen">
-    <header>
-        <button class="back" onclick={onBack} aria-label="Back to lists">←</button>
-        <h1>Nearby errands</h1>
-        <button class="header-top-btn" onclick={jumpToTop} aria-label="Jump to top" title="Jump to top">↑ Top</button>
-    </header>
-    <nav class="section-index" bind:this={indexBarEl} aria-label="Page sections">
-        {#each indexItems as item (item.id)}
-            <button type="button" class="index-chip" data-index-id={item.id}
-                class:active={activeSection === item.id}
-                aria-current={activeSection === item.id ? 'true' : undefined}
-                onclick={() => jumpToSection(item.id)}>{item.label}</button>
-        {/each}
+    <nav class="top-index-bar" aria-label="Nearby errands navigation">
+        <button class="back" onclick={onBack} aria-label="Back to lists" title="Back to lists">←</button>
+        <h1 class="sr-only">Nearby errands</h1>
+        <div class="section-index" bind:this={indexBarEl} role="group" aria-label="Page sections">
+            {#each indexItems as item (item.id)}
+                <button type="button" class="index-chip" data-index-id={item.id}
+                    class:active={activeSection === item.id}
+                    aria-current={activeSection === item.id ? 'true' : undefined}
+                    aria-label={item.label} title={item.label}
+                    onclick={() => item.id === 'nearby' ? jumpToTop() : jumpToSection(item.id)}>
+                    {#if item.id === 'nearby'}
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14" /><path d="M12 20V9" /><path d="m6.5 14.5 5.5-5.5 5.5 5.5" /></svg>
+                    {:else if item.id === 'filter'}
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8v5l-4 2v-7L3 5Z" /></svg>
+                    {:else if item.id === 'choose-place'}
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z" /><path d="M12 7.5v5M9.5 10h5" /></svg>
+                    {:else if item.id === 'trip-stops'}
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4" /><path d="M5 4h11l-2 3.5 2 3.5H5" /><circle cx="17" cy="18" r="2" /><path d="M9 18h6" /></svg>
+                    {:else if item.id === 'tasks'}
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 1.5 1.5L8 5" /><path d="m4 12 1.5 1.5L8 11" /><path d="m4 18 1.5 1.5L8 17" /><path d="M11 6h9M11 12h9M11 18h9" /></svg>
+                    {:else if item.id === 'paused'}
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></svg>
+                    {:else if item.id === 'alternatives'}
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5" /><path d="M4 20 21 3" /><path d="M21 16v5h-5" /><path d="m15 15 6 6" /><path d="m4 4 5 5" /></svg>
+                    {:else if item.id === 'locations'}
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z" /><circle cx="12" cy="10" r="2.4" /></svg>
+                    {:else if item.id === 'location-free'}
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z" /><circle cx="7" cy="7" r="1.5" /></svg>
+                    {:else}
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18" /></svg>
+                    {/if}
+                </button>
+            {/each}
+        </div>
     </nav>
     <main bind:this={mainEl} onscroll={updateActiveSection}>
         {#if commitState.isHistorical}<p class="notice">Viewing historical todos, custom locations and errand hashtags. Exit history to make changes.</p>{/if}
@@ -949,14 +971,12 @@
 
 <style>
     .nearby-screen { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); color: var(--text); }
-    header { display: flex; align-items: center; gap: .4rem; padding: .55rem .8rem; border-bottom: 1px solid var(--border); flex-shrink: 0; }
-    h1 { font-size: 1.15rem; margin: 0; flex: 1; }
-    header h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .header-top-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: .4rem .75rem; font-size: .9rem; font-weight: 600; flex-shrink: 0; white-space: nowrap; }
-    .section-index { display: flex; align-items: center; gap: .4rem; overflow-x: auto; padding: .45rem .8rem; border-bottom: 1px solid var(--border); background: var(--bg); flex-shrink: 0; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+    .top-index-bar { display: flex; align-items: center; gap: .35rem; padding: .4rem .6rem; border-bottom: 1px solid var(--border); background: var(--bg); flex-shrink: 0; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .section-index { display: flex; align-items: center; gap: .35rem; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
     .section-index::-webkit-scrollbar { display: none; }
-    .index-chip { flex-shrink: 0; white-space: nowrap; min-height: 36px; padding: .35rem .7rem; border-radius: 999px; font-size: .85rem; line-height: 1.2; background: var(--bg2); color: var(--text); border: 1px solid var(--border); }
-    .index-chip.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    .index-chip { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 40px; height: 40px; padding: 0; border-radius: 999px; background: var(--bg2); color: var(--text); border: 1px solid var(--border); }
+    .index-chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
     .index-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .page-section { border: 1px solid var(--border); border-radius: 8px; padding: .85rem; margin-bottom: .9rem; }
     details.page-section { padding: 0 .85rem; }
