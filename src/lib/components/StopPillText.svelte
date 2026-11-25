@@ -98,7 +98,7 @@
     onDestroy(() => { run++; });
 </script>
 
-<span class="stop-pill-label" class:expanded bind:this={box} title={`${name} · ${countLabel}${errands.map(entry => ` · ${entry.name}`).join('')}`}><span class="stop-pill-text"><span class="stop-pill-name">{name}</span><span class="stop-pill-dot" aria-hidden="true">•</span><small class="stop-pill-count" aria-label={countLabel}>{count}</small>{#each shown as item}<span class="stop-pill-dot" aria-hidden="true">•</span><wbr>{#if onOpenErrand}<button type="button" class="stop-pill-errand stop-pill-errand-link" title={`${item.entry.errand.list.name}: ${item.entry.name}`} onclick={() => onOpenErrand(item.entry.errand)}>{item.text}</button>{:else}<span class="stop-pill-errand">{item.text}</span>{/if}{/each}</span></span>
+<span class="stop-pill-label" class:expanded bind:this={box} title={`${name} · ${countLabel}${errands.map(entry => ` · ${entry.name}`).join('')}`}><span class="stop-pill-text"><span class="stop-pill-name">{name}</span><span class="stop-pill-dot" aria-hidden="true">•</span><small class="stop-pill-count" aria-label={countLabel}>{count}</small>{#each shown as item}<span class="stop-pill-dot" aria-hidden="true">•</span><wbr>{#if onOpenErrand}<a href={`#l/${encodeURIComponent(item.entry.errand.list?.id ?? '')}`} class="stop-pill-errand stop-pill-errand-link" title={`${item.entry.errand.list.name}: ${item.entry.name}`} onclick={(event) => { event.preventDefault(); onOpenErrand(item.entry.errand); }}>{item.text}</a>{:else}<span class="stop-pill-errand">{item.text}</span>{/if}{/each}</span></span>
 
 <style>
     /* One text (name, count, errands) over at most two lines; long errands share the space evenly, and the rest scrolls sideways. */
@@ -109,7 +109,7 @@
     .stop-pill-label.expanded .stop-pill-text { overflow-wrap: anywhere; }
     .stop-pill-count { color: var(--text2); white-space: nowrap; }
     .stop-pill-errand { color: var(--text2); font-size: .85em; }
-    .stop-pill-errand-link { display: inline; padding: 0; margin: 0; border: 0; background: transparent; font: inherit; font-size: .85em; line-height: inherit; color: var(--text2); text-decoration: none; text-align: left; cursor: pointer; }
+    .stop-pill-errand-link { display: inline; color: var(--text2); text-decoration: none; cursor: pointer; }
     .stop-pill-errand-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
     /* Fixed rem sizes keep the gap either side of every dot the same. */
     .stop-pill-dot { padding: 0 .45rem; font-size: 1rem; color: var(--text); }

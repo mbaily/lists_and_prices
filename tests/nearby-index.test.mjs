@@ -265,4 +265,7 @@ test('rearrange stop pill right-edge toggle and expand-all toggle expand to full
         'Tomorrow, Get in bins at #hawkerst',
         'Move 1 Sharpie Extra Fine marker from #home to #office'
     ]);
+
+    const pillSource = readFileSync(path.join(root, 'src/lib/components/StopPillText.svelte'), 'utf8');
+    assert.ok(!pillSource.includes('<button'), 'StopPillText uses inline <a> elements instead of atomic <button> boxes so errands word-wrap without forced newlines');
 });
