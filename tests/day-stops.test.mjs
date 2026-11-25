@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createApp, merge } from './helpers/app.mjs';
+import { createApp, merge, componentFunctions, transpile } from './helpers/app.mjs';
 
 const colesA = { id: 'coles-a', name: 'Coles A', tags: ['coles', 'supermarket'], latitude: -37.81, longitude: 144.96 };
 const colesB = { id: 'coles-b', name: 'Coles B', tags: ['coles', 'supermarket'], latitude: -37.82, longitude: 144.97 };
@@ -245,5 +245,53 @@ test('day plan and place changes stay out of undo, so undo still reverts the las
         assert.deepEqual(day.added.map(stop => stop.key), ['place:mum']);
         assert.equal(app.data.readErrandPlaces()[cash], 'Preston');
         assert.deepEqual(app.data.readErrandPlaceHistory().bank, ['Preston']);
+    } finally { app.dispose(); }
+});
+
+test('inline Change opens the place picker on the errand, saves a new place directly, and Clear moves it back to Choose a place', () => {
+    const { app, list, plan } = setup();
+    try {
+        const cash = app.data.createItem(list, 'Cash #bank');
+        const parcel = app.data.createItem(list, 'Return parcel #errand');
+        app.data.setErrandPlace(cash, 'Northland', 'bank');
+        app.data.setErrandPlace(parcel, 'Northland', 'errand');
+        const nearby = app.load('src/lib/nearbyErrands.ts');
+        const errands = nearby.collectErrands(app.data.readAllItems(), app.data.readLists(), app.data.readFolders(), false, []);
+        const cashErrand = errands.find(errand => errand.item.id === cash);
+        const parcelErrand = errands.find(errand => errand.item.id === parcel);
+
+        const state = {
+            editingPlaceId: null,
+            commitState: app.store.commitState,
+            locationOptionalTag: nearby.locationOptionalTag,
+            setErrandPlace: app.data.setErrandPlace
+        };
+        const source = componentFunctions('src/lib/components/NearbyErrandsScreen.svelte', ['placeTag', 'startChangePlace', 'choosePlace', 'clearPlace']);
+        const handlers = new Function('state', `with(state) { ${transpile(source)}; return { startChangePlace, choosePlace, clearPlace }; }`)(state);
+
+        handlers.startChangePlace(cashErrand);
+        assert.equal(state.editingPlaceId, cash);
+        assert.equal(app.data.readErrandPlaces()[cash], 'Northland', 'opening inline Change keeps the current place until changed');
+
+        handlers.choosePlace([{ errand: cashErrand }], 'Preston');
+        assert.equal(state.editingPlaceId, null);
+        assert.equal(app.data.readErrandPlaces()[cash], 'Preston');
+        const moved = plan([]);
+        assert.deepEqual(moved.needsPlace, [], 'changing place inline moves the errand directly to the new stop');
+        assert.deepEqual(moved.stops.map(stop => [stop.key, stop.errands.map(errand => errand.item.id)]), [
+            ['place:northland', [parcel]],
+            ['place:preston', [cash]]
+        ]);
+
+        handlers.startChangePlace(parcelErrand);
+        assert.equal(state.editingPlaceId, parcel);
+        handlers.clearPlace(parcelErrand);
+        assert.equal(state.editingPlaceId, null);
+        assert.equal(app.data.readErrandPlaces()[parcel], undefined);
+        assert.deepEqual(plan([]).needsPlace.map(errand => errand.item.id), [parcel]);
+
+        state.commitState.isHistorical = true;
+        handlers.startChangePlace(cashErrand);
+        assert.equal(state.editingPlaceId, null, 'historical view cannot open inline place editing');
     } finally { app.dispose(); }
 });

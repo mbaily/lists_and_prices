@@ -237,13 +237,21 @@
     const errandGroupsAll = $derived(groupErrands(errands.map(errand => ({ errand }))));
     const coveredCount = $derived(errandGroupsAll.filter(group => group.rows.every(row => plannedIds.has(row.errand.item.id))).length);
     const needsPlaceGroups = $derived(groupErrands(dayPlan.needsPlace.map(errand => ({ errand }))));
+    let editingPlaceId = $state<string | null>(null);
     function placeTag(errand: Errand): string { return locationOptionalTag(errand) ?? 'errand'; }
+    function startChangePlace(errand: Errand) {
+        if (commitState.isHistorical) return;
+        editingPlaceId = editingPlaceId === errand.item.id ? null : errand.item.id;
+    }
     function choosePlace(rows: readonly { errand: Errand }[], place: string) {
         if (commitState.isHistorical) return;
         for (const { errand } of rows) setErrandPlace(errand.item.id, place, placeTag(errand));
+        if (editingPlaceId && rows.some(row => row.errand.item.id === editingPlaceId)) editingPlaceId = null;
     }
     function clearPlace(errand: Errand) {
-        if (!commitState.isHistorical) setErrandPlace(errand.item.id, null);
+        if (commitState.isHistorical) return;
+        setErrandPlace(errand.item.id, null);
+        if (editingPlaceId === errand.item.id) editingPlaceId = null;
     }
     function forgetPlace(tag: string, place: string) {
         if (!commitState.isHistorical) forgetErrandPlace(tag, place);
@@ -485,7 +493,29 @@
                     <p class="match-count">{groupErrands(stop.errands.map(errand => ({ errand }))).length} errands · {stop.errands.length} tasks</p>
                     <ul class="errand-groups">{#each groupErrands(stop.errands.map(errand => ({ errand }))) as group (group.id)}
                         {#snippet errandRows()}
-                            {#each group.rows as row (row.errand.item.id)}<li class="day-errand-row"><button class="errand" onclick={() => openErrand(row.errand)}><span>{row.errand.item.name}</span></button>{#if !stop.location}<button class="change-place" disabled={commitState.isHistorical} onclick={() => clearPlace(row.errand)} title="Choose a different place" aria-label={`Change place for ${row.errand.item.name}`}>Change</button>{/if}</li>{/each}
+                            {#each group.rows as row (row.errand.item.id)}
+                                {@const editing = !stop.location && !commitState.isHistorical && editingPlaceId === row.errand.item.id}
+                                <li class="day-errand-row" class:editing-place={editing}>
+                                    <div class="day-errand-header">
+                                        <button class="errand" onclick={() => openErrand(row.errand)}><span>{row.errand.item.name}</span></button>
+                                        {#if !stop.location}
+                                            {#if editing}
+                                                <button class="change-place" disabled={commitState.isHistorical} onclick={() => clearPlace(row.errand)} title="Clear place and move back to Choose a place" aria-label={`Clear place for ${row.errand.item.name}`}>Clear</button>
+                                                <button class="change-place" onclick={() => editingPlaceId = null} title="Cancel changing place" aria-label={`Cancel changing place for ${row.errand.item.name}`}>Cancel</button>
+                                            {:else}
+                                                <button class="change-place" disabled={commitState.isHistorical} onclick={() => startChangePlace(row.errand)} title="Choose a different place" aria-label={`Change place for ${row.errand.item.name}`}>Change</button>
+                                            {/if}
+                                        {/if}
+                                    </div>
+                                    {#if editing}
+                                        {@const rowTag = placeTag(row.errand)}
+                                        <ErrandPlacePicker tag={rowTag} history={placeHistory[rowTag] ?? []} disabled={commitState.isHistorical}
+                                            autoFocus={true} placeholder={`New place (currently ${stop.name})`}
+                                            onChoose={(place) => choosePlace([row], place)} onForget={(place) => forgetPlace(rowTag, place)}
+                                            onCancel={() => editingPlaceId = null} />
+                                    {/if}
+                                </li>
+                            {/each}
                         {/snippet}
                         {@render errandGroup(group, errandRows)}
                     {/each}</ul>
@@ -663,7 +693,7 @@
             {/if}
                 <section class="suggestions" aria-labelledby="suggested-stops-heading" bind:this={todaysStopsEl}>
                     <div class="day-heading"><h2 id="suggested-stops-heading">Trip stops</h2>
-                        <button class="rearrange-toggle" class:active={rearrangeView} aria-pressed={rearrangeView} onclick={() => rearrangeView = !rearrangeView}
+                        <button class="rearrange-toggle" class:active={rearrangeView} aria-pressed={rearrangeView} onclick={() => { rearrangeView = !rearrangeView; if (rearrangeView) editingPlaceId = null; }}
                             title={rearrangeView ? 'Show full stop details' : 'Rearrange view: one line per stop, and add locations'}>
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4 5 7l3 3" /><path d="M5 7h14" /><path d="m16 14 3 3-3 3" /><path d="M19 17H5" /></svg>
                             <span>Rearrange</span>
@@ -914,8 +944,9 @@
     .drag-handle:active { cursor: grabbing; }
     .day-stop.dragging { opacity: .5; }
     .day-stop.drop-target { outline: 2px solid var(--accent); outline-offset: -2px; }
-    .day-errand-row { display: flex; align-items: center; gap: .5rem; }
-    .day-errand-row .errand { flex: 1; min-width: 0; }
+    .day-errand-row { display: flex; flex-direction: column; }
+    .day-errand-header { display: flex; align-items: center; gap: .5rem; }
+    .day-errand-header .errand { flex: 1; min-width: 0; }
     .change-place { flex-shrink: 0; padding: .4rem .6rem; font-size: .85rem; }
     .day-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
     .day-heading h2 { margin: 0; }

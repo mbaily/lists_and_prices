@@ -1,19 +1,28 @@
 <script lang="ts">
-    let { tag, history, disabled = false, placeholder = '', onChoose, onForget }: {
+    import { onMount } from 'svelte';
+
+    let { tag, history, disabled = false, placeholder = '', autoFocus = false, onChoose, onForget, onCancel }: {
         tag: string;
         placeholder?: string;
         history: readonly string[];
         disabled?: boolean;
+        autoFocus?: boolean;
         onChoose: (place: string) => void;
         onForget: (place: string) => void;
+        onCancel?: () => void;
     } = $props();
     const uid = $props.id();
+    let inputEl = $state<HTMLInputElement>();
     let value = $state('');
     let open = $state(false);
     let activeIndex = $state(-1);
     const query = $derived(value.replace(/\s+/g, ' ').trim().toLowerCase());
     const matches = $derived(history.filter(place => place.toLowerCase().includes(query)));
     const expanded = $derived(open && matches.length > 0);
+
+    onMount(() => {
+        if (autoFocus && !disabled) inputEl?.focus();
+    });
 
     function choose(place: string) {
         const name = place.replace(/\s+/g, ' ').trim();
@@ -24,7 +33,11 @@
         activeIndex = -1;
     }
     function handleKey(event: KeyboardEvent) {
-        if (event.key === 'Escape') { open = false; activeIndex = -1; return; }
+        if (event.key === 'Escape') {
+            if (expanded) { open = false; activeIndex = -1; }
+            else { open = false; activeIndex = -1; onCancel?.(); }
+            return;
+        }
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
             open = true;
@@ -40,7 +53,7 @@
 
 <div class="place-picker">
     <div class="input-row">
-        <input id={uid} role="combobox" aria-autocomplete="list" aria-expanded={expanded} aria-controls={`${uid}-results`}
+        <input bind:this={inputEl} id={uid} role="combobox" aria-autocomplete="list" aria-expanded={expanded} aria-controls={`${uid}-results`}
             aria-label={`Where will you do this #${tag} errand?`}
             aria-activedescendant={expanded && activeIndex >= 0 ? `${uid}-option-${activeIndex}` : undefined}
             bind:value placeholder={placeholder || (tag === 'bank' ? 'Which bank or ATM?' : 'Where will you do this?')} autocomplete="off" {disabled}

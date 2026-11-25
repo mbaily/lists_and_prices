@@ -270,7 +270,10 @@ timer. Only your actions change it.
 - **Choose a place** lists location-free errands (`#errand`, `#bank`, and any
   added location-free hashtags) that still need a place. When the hashtag is
   inherited from a list name (e.g. `Shopping #shopping`), each task gets its own
-  picker, plus **All at…** on the list heading.
+  picker, plus **All at…** on the list heading. In the full stop details view
+  (with **Rearrange** off), tap **Change** on any typed-place errand to open its
+  place picker inline (type a new place, pick from history, **Clear** back to
+  Choose a place, or **Cancel**).
 
 Plans saved before v0.0.124 carry a `date`. One from an earlier date reads as
 empty, as it did when plans reset at midnight; the first change drops the date.
