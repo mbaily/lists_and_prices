@@ -5,8 +5,9 @@ import type { StartingLocation } from './startingLocation';
 import catalogue from './locations/melbourne.json';
 import { suburbLocations } from './suburbLocations';
 import { buildItemTreeOrder } from './hierarchy';
+import type { MoveLeg } from './moveLegs';
 
-export interface Errand { item: Item; list: ListMeta; tags: string[]; inheritsListTags?: boolean; inclusion?: { sourceItemId: string; type: 'bills' | 'calendar' } }
+export interface Errand { item: Item; list: ListMeta; tags: string[]; inheritsListTags?: boolean; inclusion?: { sourceItemId: string; type: 'bills' | 'calendar' }; leg?: MoveLeg }
 export interface NearbyStop { location: RetailLocation; distanceKm: number | null; errands: Errand[] }
 export interface SuggestedStops { suggested: NearbyStop[]; alternatives: NearbyStop[]; unavailable: Errand[] }
 

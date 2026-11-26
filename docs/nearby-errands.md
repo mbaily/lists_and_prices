@@ -297,6 +297,40 @@ no starting point is chosen, Trip stops still shows added and typed places.
 
 The logic is in `src/lib/dayStops.ts` (`planDayStops`).
 
+### Move errands (`->`)
+
+Agreed 2026-11-26 (v0.0.157). `Move 1 Sharpie #loyolacrt -> #hawkerst` is done at
+Loyola Crt and then at Hawker St. Code: `src/lib/moveLegs.ts`; tests:
+`tests/move-legs.test.mjs`.
+
+1. The item text is split on `->` or `→`. An arrow counts only with whitespace, or
+   the start or end of the text, on both sides (`#a ->#b` is not a move).
+2. The place hashtags (location tags and location-free tags such as `#errand`)
+   between arrows form groups G₁ … Gₙ. Within a group they mean "any of these".
+   Groups without a place tag are dropped; with fewer than two groups left the
+   errand is ordinary. Without an arrow, several place tags still mean "any of these".
+3. Other hashtags apply to the whole errand (pauses, categories).
+4. Trip stops plans one leg per group, as an ordinary errand among that group's
+   places (id `<item id>~legK`, shown as `(K/n) …`). Location-free legs use Choose a
+   place, keyed by the leg id.
+5. Leg k's stop must come at or after leg k−1's stop (the same stop is fine). After
+   the normal plan and the dragged order, `orderMoveLegs` fixes each item's legs in
+   turn: an out-of-order leg moves to the first later stop that covers it; failing
+   that, a stop holding only that leg moves after the previous leg's stop; otherwise
+   the leg goes to a repeat visit (`<key>~visitN`, "visit N") inserted after the
+   previous leg's stop, or where its key sits in the dragged order if that is later.
+   So `#a -> #b -> #a`, or `#a -> #b` with `#b -> #a`, visits A twice.
+6. Progress is trip state: `nearby-day.legs[itemId]` = legs done. Done ✓ on the
+   active leg advances it; on the last leg it ticks the item and clears progress.
+   Undo leg steps back one. Progress is capped at n−1, kept out of Undo, and cleared
+   by New trip. Ticking the item in a list finishes every leg.
+7. Later legs are greyed with what they wait for (the previous leg's stop, "choose a
+   place", or "blocked" when the previous leg is unavailable). Visited ✓ records only
+   active legs, so a place is never ruled out for a leg that was still waiting. A
+   repeat visit records its visit under the place's own key.
+8. Coverage counts an item as covered only when every remaining leg is planned. Top
+   pills, Matched tasks and Alternatives still treat the item as one errand.
+
 ### Design choice (2026-11-22): three separate kinds of places
 
 The app deliberately keeps three separate kinds of places:

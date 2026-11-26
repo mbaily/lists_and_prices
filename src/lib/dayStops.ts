@@ -15,6 +15,9 @@ export interface DayStop {
     returnVisit: boolean;
     /** You added this stop yourself; it stays in the trip without errands. */
     added: boolean;
+    /** A later visit to the same place, needed to keep a move errand's legs in order. */
+    repeatOf?: string;
+    visitNumber?: number;
 }
 
 export interface AddedStop { key: string; name: string; location: RetailLocation | null; distanceKm: number | null }

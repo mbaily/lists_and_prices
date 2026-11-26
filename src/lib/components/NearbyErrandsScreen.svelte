@@ -9,9 +9,10 @@
     import { addNearbyDayStop, removeNearbyDayStop } from '$lib/data';
     import AddStopPicker from './AddStopPicker.svelte';
     import StopPillText from './StopPillText.svelte';
-    import { readNearbyDay, saveNearbyDayOrder, markNearbyStopVisited, clearNearbyStopVisit, startNewNearbyTrip, readErrandPlaces, setErrandPlace, readErrandPlaceHistory, forgetErrandPlace } from '$lib/data';
+    import { readNearbyDay, saveNearbyDayOrder, markNearbyStopVisited, clearNearbyStopVisit, startNewNearbyTrip, setNearbyLegsDone, readErrandPlaces, setErrandPlace, readErrandPlaceHistory, forgetErrandPlace } from '$lib/data';
     import { normalizePlaceName, planDayStops, type DayStop } from '$lib/dayStops';
     import ErrandPlacePicker from './ErrandPlacePicker.svelte';
+    import { expandMoveLegs, orderMoveLegs, placeTagChecker, sourceItemId } from '$lib/moveLegs';
     import { groupErrands, errandPreview, stopPillErrands } from '$lib/errandGroups';
     import { docState, commitState } from '$lib/yjsStore.svelte';
     import { settings } from '$lib/settings.svelte';
@@ -40,7 +41,7 @@
         else onOpenItem(pill.list.id, pill.errands[0].inclusion?.sourceItemId ?? pill.errands[0].item.id);
     }
     function openErrand(errand: Errand) {
-        onOpenItem(errand.list.id, errand.inclusion?.sourceItemId ?? errand.item.id);
+        onOpenItem(errand.list.id, errand.inclusion?.sourceItemId ?? sourceItemId(errand));
     }
     function captureReturnSnapshot(stopKey?: string) {
         saveNearbyReturnSnapshot({
@@ -347,7 +348,11 @@
     const errandPlaces = $derived.by(() => { void docState.version; return readErrandPlaces(); });
     const placeHistory = $derived.by(() => { void docState.version; return readErrandPlaceHistory(); });
     const visitedKeys = $derived(new Set(Object.keys(nearbyDay.visited)));
-    const openErrandIds = $derived(new Set(errands.map(errand => errand.item.id)));
+    // Move errands (`#a -> #b`) take part in the trip as one errand per leg.
+    const isPlaceTag = $derived.by(() => { void docState.version; return placeTagChecker(locations); });
+    const tripErrands = $derived(expandMoveLegs(errands, isPlaceTag, nearbyDay.legs ?? {}));
+    const tripStops = $derived(!effectiveFilterEnabled || origin ? nearbyStops(locations, origin, radius, tripErrands) : []);
+    const openErrandIds = $derived(new Set([...errands, ...tripErrands].map(errand => errand.item.id)));
     /** Visits this trip, oldest first, with the errands still open that each one ruled out. */
     const tripVisits = $derived(Object.entries(nearbyDay.visited)
         .sort(([, a], [, b]) => a.visitedAt.localeCompare(b.visitedAt))
@@ -359,12 +364,38 @@
     }));
     // A place you added yourself covers its errands even outside the radius.
     const stopsForDay = $derived.by(() => {
-        const shown = new Set(stops.map(stop => stop.location.id));
+        const shown = new Set(tripStops.map(stop => stop.location.id));
         const extra = addedStops.flatMap(stop => stop.location && !shown.has(stop.key)
-            ? nearbyStops([stop.location], null, radius, errands).map(found => ({ ...found, distanceKm: stop.distanceKm })) : []);
-        return [...stops, ...extra];
+            ? nearbyStops([stop.location], null, radius, tripErrands).map(found => ({ ...found, distanceKm: stop.distanceKm })) : []);
+        return [...tripStops, ...extra];
     });
-    const dayPlan = $derived(planDayStops({ stops: stopsForDay, errands, isLocationOptional: isLocationOptionalErrand, places: errandPlaces, visits: nearbyDay.visited, order: nearbyDay.order, added: addedStops, customLocations, origin }));
+    const dayPlan = $derived(orderMoveLegs(planDayStops({ stops: stopsForDay, errands: tripErrands, isLocationOptional: isLocationOptionalErrand, places: errandPlaces, visits: nearbyDay.visited, order: nearbyDay.order, added: addedStops, customLocations, origin }), stopsForDay, nearbyDay.order));
+    /** Where each planned errand or leg is, so a waiting leg can say what it waits for. */
+    const plannedStopById = $derived(new Map(dayPlan.stops.flatMap(stop => stop.errands.map(errand => [errand.item.id, stop] as const))));
+    const unavailableIds = $derived(new Set(dayPlan.unavailable.map(errand => errand.item.id)));
+    const needsPlaceIds = $derived(new Set(dayPlan.needsPlace.map(errand => errand.item.id)));
+    function legWaitLabel(errand: Errand): string {
+        const leg = errand.leg;
+        if (!leg || leg.active) return '';
+        const before = `${leg.sourceId}~leg${leg.index}`;
+        const stop = plannedStopById.get(before);
+        if (stop) return `After ${stop.name}${stop.visitNumber ? ` (visit ${stop.visitNumber})` : ''}`;
+        if (unavailableIds.has(before)) return `Blocked: leg ${leg.index} has no matching place`;
+        if (needsPlaceIds.has(before)) return `After you choose a place for leg ${leg.index}`;
+        return `After leg ${leg.index}`;
+    }
+    function finishLeg(errand: Errand) {
+        const leg = errand.leg;
+        if (!leg || !leg.active || commitState.isHistorical) return;
+        if (leg.index + 1 >= leg.count) {
+            setNearbyTodoDone(leg.sourceId, true);
+            setNearbyLegsDone(leg.sourceId, 0);
+        } else setNearbyLegsDone(leg.sourceId, leg.index + 1);
+    }
+    function undoLeg(errand: Errand) {
+        const leg = errand.leg;
+        if (leg && leg.index > 0 && !commitState.isHistorical) setNearbyLegsDone(leg.sourceId, leg.index - 1);
+    }
     let rearrangeView = $state(restoredReturn?.rearrangeView ?? true);
     let expandedStopKeys = $state<Record<string, boolean>>({ ...(restoredReturn?.expandedStopKeys ?? {}) });
     const allStopPillsExpanded = $derived(dayPlan.stops.length > 0 && dayPlan.stops.every(stop => expandedStopKeys[stop.key] === true));
@@ -392,8 +423,10 @@
     }
     let mainEl = $state<HTMLElement>();
     const plannedIds = $derived(new Set(dayPlan.stops.flatMap(stop => stop.errands.map(errand => errand.item.id))));
+    /** Items with something not planned: an errand, or any remaining leg of a move. */
+    const unplannedSourceIds = $derived(new Set(tripErrands.filter(errand => !plannedIds.has(errand.item.id)).map(sourceItemId)));
     const errandGroupsAll = $derived(groupErrands(errands.map(errand => ({ errand }))));
-    const coveredCount = $derived(errandGroupsAll.filter(group => group.rows.every(row => plannedIds.has(row.errand.item.id))).length);
+    const coveredCount = $derived(errandGroupsAll.filter(group => group.rows.every(row => !unplannedSourceIds.has(row.errand.item.id))).length);
     const needsPlaceGroups = $derived(groupErrands(dayPlan.needsPlace.map(errand => ({ errand }))));
     let editingPlaceId = $state<string | null>(null);
     function placeTag(errand: Errand): string { return locationOptionalTag(errand) ?? 'errand'; }
@@ -415,7 +448,8 @@
         if (!commitState.isHistorical) forgetErrandPlace(tag, place);
     }
     function markVisited(stop: DayStop) {
-        if (!commitState.isHistorical) markNearbyStopVisited(stop.key, stop.name, stop.errands.map(errand => errand.item.id));
+        // A leg still waiting for an earlier one could not be done here, so it is not ruled out.
+        if (!commitState.isHistorical) markNearbyStopVisited(stop.repeatOf ?? stop.key, stop.name, stop.errands.filter(errand => !errand.leg || errand.leg.active).map(errand => errand.item.id));
     }
     function undoVisit(key: string) {
         if (!commitState.isHistorical) clearNearbyStopVisit(key);
@@ -703,7 +737,7 @@
                 <article class="stop day-stop" data-stop-key={stop.key} class:dragging={dragKey === stop.key} class:drop-target={dragKey !== null && overKey === stop.key && dragKey !== stop.key}>
                     <div class="stop-heading">
                         {@render stopDragHandle(stop, index)}
-                        <div class="stop-title"><h2>{stop.name}</h2>
+                        <div class="stop-title"><h2>{stop.name}{#if stop.visitNumber}<small class="visit-number"> · visit {stop.visitNumber}</small>{/if}</h2>
                             {#if stop.location}
                                 {#if stop.distanceKm !== null || stop.location.address}<p>{#if stop.distanceKm !== null}{distanceLabel(stop.distanceKm)} away{stop.location.address ? ' · ' : ''}{/if}{stop.location.address ?? ''}</p>{/if}{#if stop.location.coordinateAccuracy === 'shopping-centre'}<HelpText label="Help with shopping centre coordinates"><p>Directions use the shopping centre location.</p></HelpText>{:else if stop.location.coordinateAccuracy === 'suburb'}<HelpText label="Help with approximate suburb coordinates"><p>Approximate suburb location. Check the destination before travelling.</p></HelpText>{/if}
                             {:else}<p>Your chosen place</p>{/if}
@@ -723,7 +757,11 @@
                                 {@const editing = hasTypedPlace && !commitState.isHistorical && editingPlaceId === row.errand.item.id}
                                 <li class="day-errand-row" class:editing-place={editing}>
                                     <div class="day-errand-header">
-                                        <button class="errand" onclick={() => navigateToErrand(row.errand, stop.key)}><span>{row.errand.item.name}</span></button>
+                                        <button class="errand" class:waiting-leg={row.errand.leg && !row.errand.leg.active} onclick={() => navigateToErrand(row.errand, stop.key)}><span>{row.errand.item.name}</span>{#if row.errand.leg && !row.errand.leg.active}<small>{legWaitLabel(row.errand)}</small>{/if}</button>
+                                        {#if row.errand.leg?.active}
+                                            {#if row.errand.leg.index > 0}<button class="change-place" disabled={commitState.isHistorical} onclick={() => undoLeg(row.errand)} title={`Mark leg ${row.errand.leg.index} not done`} aria-label={`Undo leg ${row.errand.leg.index} of ${row.errand.item.name}`}>Undo leg {row.errand.leg.index}</button>{/if}
+                                            <button class="change-place leg-done" disabled={commitState.isHistorical} onclick={() => finishLeg(row.errand)} title={row.errand.leg.index + 1 >= row.errand.leg.count ? 'Last leg done: ticks the item' : 'Leg done: the next leg becomes active'} aria-label={`Leg ${row.errand.leg.index + 1} done: ${row.errand.item.name}`}>Done ✓</button>
+                                        {/if}
                                         {#if hasTypedPlace}
                                             {#if editing}
                                                 <button class="change-place" disabled={commitState.isHistorical} onclick={() => clearPlace(row.errand)} title="Clear place and move back to Choose a place" aria-label={`Clear place for ${row.errand.item.name}`}>Clear</button>
@@ -894,7 +932,7 @@
             {/if}
             <p class="coverage" aria-live="polite">{coveredCount} of {errandGroupsAll.length} errand{errandGroupsAll.length === 1 ? '' : 's'} covered by {dayPlan.stops.length} stop{dayPlan.stops.length === 1 ? '' : 's'} {needsOrigin ? 'until you choose a starting point' : effectiveFilterEnabled ? `within ${radius} km` : 'without a distance limit'}.</p>
             <div class="location-details-controls">
-                <HelpText label="Help with trip stops"><p class="hint">A short set of places covering your errands, so you go to each place only once. Drag a stop’s handle to put stops in the order you’ll visit them. Tap Visited when you leave a place: errands you didn’t finish there move to another matching place, and the place is only suggested again for them if nowhere else covers them (shown in orange). Tap Visited again on an orange stop if you still couldn’t finish, and those errands move to Unavailable. New errands can still go to a place you visited. For #errand, #bank and other location-free errands, type where you’ll do them; places you used before for the same hashtag are suggested. The trip has no time limit: tap New trip when you want a fresh start. The plan updates live and syncs across your devices.</p></HelpText>
+                <HelpText label="Help with trip stops"><p class="hint">A short set of places covering your errands, so you go to each place only once. Drag a stop’s handle to put stops in the order you’ll visit them. Tap Visited when you leave a place: errands you didn’t finish there move to another matching place, and the place is only suggested again for them if nowhere else covers them (shown in orange). Tap Visited again on an orange stop if you still couldn’t finish, and those errands move to Unavailable. New errands can still go to a place you visited. For #errand, #bank and other location-free errands, type where you’ll do them; places you used before for the same hashtag are suggested. The trip has no time limit: tap New trip when you want a fresh start. The plan updates live and syncs across your devices.</p><p class="hint">Move errands: write <code>#a -&gt; #b</code> (spaces around the arrow) to do the errand at A, then B. Use more arrows for more places. Tags between two arrows mean any of those places. Each place shows its leg, such as (1/2); later legs are greyed until you tap Done ✓ on the one before, and always come after it in the trip, with a second visit to a place if needed. Done ✓ on the last leg ticks the item.</p></HelpText>
                 {#if rearrangeView && dayPlan.stops.length}
                     <button type="button" class="location-details-toggle" class:active={allStopPillsExpanded}
                         aria-pressed={allStopPillsExpanded}
@@ -975,7 +1013,7 @@
                     <ul class="errand-groups">{#each groupErrands(dayPlan.unavailable.map(errand => ({ errand }))) as group (group.id)}
                         {#snippet errandRows()}
                             {#each group.rows as { errand } (errand.item.id)}<li>
-                                <button class="errand" onclick={() => navigateToErrand(errand)}><span>{errand.item.name}</span><small>{errand.list.name}{errand.inclusion ? ' · ' + (errand.inclusion.type === 'calendar' ? 'Calendar' : 'Bills') : errand.item.note ? ' · Note' : ''}</small><small>{effectiveFilterEnabled && supportedIds.has(errand.item.id) ? `No match within ${radius} km. Try a larger radius.` : 'No matching location in the database. Add a place in Locations.'}</small></button>
+                                <button class="errand" onclick={() => navigateToErrand(errand)}><span>{errand.item.name}</span><small>{errand.list.name}{errand.inclusion ? ' · ' + (errand.inclusion.type === 'calendar' ? 'Calendar' : 'Bills') : errand.item.note ? ' · Note' : ''}</small><small>{effectiveFilterEnabled && supportedIds.has(sourceItemId(errand)) ? `No match within ${radius} km. Try a larger radius.` : 'No matching location in the database. Add a place in Locations.'}</small></button>
                             </li>{/each}
                         {/snippet}
                         {@render errandGroup(group, errandRows)}
@@ -1285,6 +1323,8 @@
     .day-errand-header { display: flex; align-items: center; gap: .5rem; }
     .day-errand-header .errand { flex: 1; min-width: 0; }
     .change-place { flex-shrink: 0; padding: .4rem .6rem; font-size: .85rem; }
+    .errand.waiting-leg { opacity: .6; }
+    .visit-number { font-weight: normal; font-size: .8em; }
     .day-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
     .day-heading h2 { margin: 0; }
     .rearrange-toggle { display: inline-flex; align-items: center; gap: .35rem; padding: .4rem .65rem; min-height: 40px; font-size: .9rem; }

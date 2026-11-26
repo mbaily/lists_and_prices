@@ -2012,7 +2012,8 @@ export interface NearbyDayVisit {
 }
 /** A stop you added yourself: a saved or catalogue location, or a typed place name. */
 export interface NearbyDayAdded { key: string; name: string; locationId?: string }
-export interface NearbyDay { date?: string; startedAt?: string; order: string[]; visited: Record<string, NearbyDayVisit>; added?: NearbyDayAdded[] }
+/** `legs`: how many legs of each move errand (`#a -> #b`) are done this trip, by item id. */
+export interface NearbyDay { date?: string; startedAt?: string; order: string[]; visited: Record<string, NearbyDayVisit>; added?: NearbyDayAdded[]; legs?: Record<string, number> }
 
 export function localDateKey(date = new Date()): string {
 	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -2030,7 +2031,8 @@ export function isNearbyDay(value: unknown): value is NearbyDay {
 			&& typeof visit.name === 'string' && typeof visit.visitedAt === 'string' && Number.isFinite(Date.parse(visit.visitedAt))
 			&& isIdList(visit.errandIds) && isIdList(visit.exhaustedIds))
 		&& (day.added === undefined || (Array.isArray(day.added) && day.added.every(stop => isRecord(stop) && typeof stop.key === 'string' && !!stop.key
-			&& typeof stop.name === 'string' && !!stop.name.trim() && (stop.locationId === undefined || (typeof stop.locationId === 'string' && !!stop.locationId)))));
+			&& typeof stop.name === 'string' && !!stop.name.trim() && (stop.locationId === undefined || (typeof stop.locationId === 'string' && !!stop.locationId)))))
+		&& (day.legs === undefined || (isRecord(day.legs) && Object.entries(day.legs).every(([id, done]) => !!id && Number.isInteger(done) && (done as number) > 0)));
 }
 
 function copyNearbyDay(day: NearbyDay): NearbyDay {
@@ -2040,7 +2042,8 @@ function copyNearbyDay(day: NearbyDay): NearbyDay {
 			...(visit.errandIds ? { errandIds: [...visit.errandIds] } : {}),
 			...(visit.exhaustedIds ? { exhaustedIds: [...visit.exhaustedIds] } : {})
 		}])),
-		...(day.added ? { added: day.added.map(stop => ({ ...stop })) } : {}) };
+		...(day.added ? { added: day.added.map(stop => ({ ...stop })) } : {}),
+		...(day.legs ? { legs: { ...day.legs } } : {}) };
 }
 
 /** The stored plan as saved, for backups. */
@@ -2124,7 +2127,19 @@ export function clearNearbyStopVisit(key: string, today = localDateKey()): void 
 	updateNearbyDay(day => { delete day.visited[key]; }, today);
 }
 
-/** Starts a new trip: clears visits, stops you added and the dragged order. */
+/** Records how many legs of a move errand are done this trip; 0 clears it. */
+export function setNearbyLegsDone(itemId: string, done: number, today = localDateKey()): void {
+	if (typeof itemId !== 'string' || !itemId || !Number.isInteger(done) || done < 0) throw new Error('Invalid move leg.');
+	updateNearbyDay(day => {
+		const legs = { ...(day.legs ?? {}) };
+		if (done > 0) legs[itemId] = done;
+		else delete legs[itemId];
+		if (Object.keys(legs).length) day.legs = legs;
+		else delete day.legs;
+	}, today);
+}
+
+/** Starts a new trip: clears visits, stops you added, move progress and the dragged order. */
 export function startNewNearbyTrip(): void {
 	const doc = getMutableDoc();
 	doc.transact(() => doc.getMap('nearby-day').set('day', { startedAt: new Date().toISOString(), order: [], visited: {} } satisfies NearbyDay), NEARBY_DAY_ORIGIN);
