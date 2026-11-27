@@ -155,8 +155,8 @@ test('completed candidates can be read without reviving archived, deleted or unt
         const { collectErrands } = app.load('src/lib/nearbyErrands.ts');
         const read = () => collectErrands(app.data.readAllItems(), app.data.readLists(), app.data.readFolders(), true);
         app.data.setNearbyTodoDone(todo, true);
-        assert.deepEqual(read().map(errand => errand.item.id), [todo, note]);
-        assert.deepEqual(collectErrands(app.data.readAllItems(), app.data.readLists(), app.data.readFolders()).map(errand => errand.item.id), [note]);
+        assert.deepEqual(read().map(errand => errand.item.id), [todo]);
+        assert.deepEqual(collectErrands(app.data.readAllItems(), app.data.readLists(), app.data.readFolders()).map(errand => errand.item.id), []);
         app.data.updateFolder(folder, { archived: true }); assert.equal(read().length, 0);
         app.data.updateFolder(folder, { archived: false });
         app.data.updateList(list, { name: 'Shopping' }); assert.equal(read().length, 0);

@@ -8,7 +8,7 @@ test('individual pauses affect only that task and remain independent of tag paus
         const folder = app.data.createFolder('Errands', null);
         const list = app.data.createList('IKEA #ikea', folder, 'plain');
         const shelf = app.data.createItem(list, 'Shelf');
-        const lamp = app.data.createItem(list, 'Lamp', null, null, true);
+        const lamp = app.data.createItem(list, 'Lamp #ikea', null, null, true);
         const nearby = app.load('src/lib/nearbyErrands.ts');
         const active = () => nearby.collectErrands(app.data.readAllItems(), app.data.readLists(), app.data.readFolders())
             .filter(errand => !nearby.isErrandPaused(errand, app.data.readPausedErrandTags(), app.data.readPausedErrandItemIds()));

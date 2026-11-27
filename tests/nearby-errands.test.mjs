@@ -57,7 +57,7 @@ test('custom hashtags qualify only while registered on a location', () => {
     } finally { app.dispose(); }
 });
 
-test('unrelated item hashtags inherit list errands while recognized errand tags override them', () => {
+test('unrelated item hashtags on todos inherit list errands while notes require explicit errand tags', () => {
     const app = createApp();
     try {
         const nearby = app.load('src/lib/nearbyErrands.ts');
@@ -66,6 +66,8 @@ test('unrelated item hashtags inherit list errands while recognized errand tags 
         const list = app.data.createList('Shopping #supermarket', folder, 'plain');
         const milk = app.data.createItem(list, 'Milk #urgent');
         const note = app.data.createItem(list, 'Check hours #weekend', null, null, true);
+        const subnote = app.data.createItem(list, 'Have put in green backpack in middle compartment', null, milk, true);
+        const taggedNote = app.data.createItem(list, 'Voucher #supermarket', null, null, true);
         const bread = app.data.createItem(list, 'Bread #urgent #coles');
         const alias = app.data.createItem(list, 'Fruit #woolies');
         const bank = app.data.createItem(list, 'Withdraw cash #bank #urgent');
@@ -75,14 +77,16 @@ test('unrelated item hashtags inherit list errands while recognized errand tags 
         const collect = () => nearby.collectErrands(app.data.readAllItems(), app.data.readLists(), app.data.readFolders());
         let rows = new Map(collect().map(row => [row.item.id, row]));
         assert.deepEqual(rows.get(milk).tags, ['urgent', 'supermarket']);
-        assert.deepEqual(rows.get(note).tags, ['weekend', 'supermarket']);
+        assert.equal(rows.has(note), false, 'notes with only unrelated tags do not inherit list tags');
+        assert.equal(rows.has(subnote), false, 'untagged subnotes do not inherit list tags');
+        assert.deepEqual(rows.get(taggedNote).tags, ['supermarket']);
         assert.deepEqual(rows.get(bread).tags, ['urgent', 'coles']);
         assert.deepEqual(rows.get(alias).tags, ['woolies']);
         assert.deepEqual(rows.get(bank).tags, ['bank', 'urgent']);
         assert.deepEqual(rows.get(general).tags, ['errand']);
         assert.deepEqual(rows.get(suburb).tags, ['richmond']);
         assert.equal(errandGroupId(rows.get(milk)), `list:${list}`);
-        assert.equal(errandGroupId(rows.get(note)), `list:${list}`);
+        assert.equal(errandGroupId(rows.get(taggedNote)), `item:${taggedNote}`);
         assert.equal(errandGroupId(rows.get(bread)), `item:${bread}`);
         assert.ok(nearby.nearbyStops([supermarket], supermarket, 5, collect())[0].errands.some(row => row.item.id === milk));
         assert.deepEqual(rows.get(local).tags, ['mydepot', 'supermarket']);
@@ -96,11 +100,12 @@ test('unrelated item hashtags inherit list errands while recognized errand tags 
         rows = new Map(collect().map(row => [row.item.id, row]));
         assert.equal(rows.has(milk), false);
         assert.equal(rows.has(note), false);
-        for (const id of [bread, alias, bank, general, local, suburb]) assert.ok(rows.has(id));
+        assert.equal(rows.has(subnote), false);
+        for (const id of [taggedNote, bread, alias, bank, general, local, suburb]) assert.ok(rows.has(id));
     } finally { app.dispose(); }
 });
 
-test('list hashtags apply to untagged todos and notes while item tags take precedence', () => {
+test('list hashtags apply to untagged todos while notes only match with explicit location hashtags', () => {
     const app = createApp();
     try {
         const nearby = app.load('src/lib/nearbyErrands.ts');
@@ -108,6 +113,8 @@ test('list hashtags apply to untagged todos and notes while item tags take prece
         const list = app.data.createList('Shopping #supermarket', folder, 'plain');
         const milk = app.data.createItem(list, 'Milk');
         const note = app.data.createItem(list, 'Check opening hours', null, null, true);
+        const subnote = app.data.createItem(list, 'In green backpack', null, milk, true);
+        const taggedNote = app.data.createItem(list, 'Voucher #supermarket', null, null, true);
         const bread = app.data.createItem(list, 'Bread #coles');
         const socks = app.data.createItem(list, 'Socks #kmart');
         const completed = app.data.createItem(list, 'Already bought');
@@ -115,16 +122,21 @@ test('list hashtags apply to untagged todos and notes while item tags take prece
         const collect = () => nearby.collectErrands(app.data.readAllItems(), app.data.readLists(), app.data.readFolders());
         const tags = new Map(collect().map(errand => [errand.item.id, errand.tags]));
         assert.deepEqual(tags.get(milk), ['supermarket']);
-        assert.deepEqual(tags.get(note), ['supermarket']);
+        assert.equal(tags.has(note), false);
+        assert.equal(tags.has(subnote), false);
+        assert.deepEqual(tags.get(taggedNote), ['supermarket']);
         assert.deepEqual(tags.get(bread), ['coles']);
         assert.deepEqual(tags.get(socks), ['kmart']);
         assert.equal(tags.has(completed), false);
         const woolworths = { ...supermarket, id: 'woolworths', tags: ['woolworths'] };
         const stops = nearby.nearbyStops([supermarket, woolworths], supermarket, 5, collect());
-        assert.deepEqual(stops.find(stop => stop.location.id === supermarket.id).errands.map(errand => errand.item.id), [milk, note, bread]);
-        assert.deepEqual(stops.find(stop => stop.location.id === woolworths.id).errands.map(errand => errand.item.id), [milk, note]);
+        assert.deepEqual(stops.find(stop => stop.location.id === supermarket.id).errands.map(errand => errand.item.id), [milk, taggedNote, bread]);
+        assert.deepEqual(stops.find(stop => stop.location.id === woolworths.id).errands.map(errand => errand.item.id), [milk, taggedNote]);
+        // Ticking off the parent todo removes it without leaving its untagged subnote behind.
+        app.data.updateItem(milk, { checked: true });
+        assert.deepEqual(collect().map(errand => errand.item.id), [taggedNote, bread, socks]);
         app.data.updateList(list, { name: 'Shopping' });
-        assert.deepEqual(collect().map(errand => errand.item.id), [bread, socks]);
+        assert.deepEqual(collect().map(errand => errand.item.id), [taggedNote, bread, socks]);
     } finally { app.dispose(); }
 });
 

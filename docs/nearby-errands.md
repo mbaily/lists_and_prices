@@ -2,8 +2,9 @@
 
 For the equations and state transitions behind this feature, see the [typeset mathematical specification (PDF)](nearby-errands-math.pdf), [Markdown version](nearby-errands-math.md) or [LaTeX source](nearby-errands-math.tex).
 
-Todos and notes inheriting hashtags from the same parent list appear as one errand in the
-Nearby pills, Matched tasks, Paused errands and stop lists. Expand a list to use
+Todos inheriting hashtags from the same parent list appear as one errand in the
+Nearby pills, Matched tasks, Paused errands and stop lists. Notes and subnotes do not
+inherit list hashtags; they only appear as errands when tagged directly. Expand a list to use
 its individual completion, pause, resume and dismiss controls. Task-specific
 errand hashtags form separate errands and determine which locations match each task.
 
@@ -115,7 +116,7 @@ retail catalogue and your saved locations, with the number of matching places.
 It updates automatically when custom locations are added, changed, deleted or synced,
 and includes the derived `#supermarket` tag for Coles and Woolworths. Add a listed
 hashtag to a list name, for example `Shopping #supermarket`, to apply it to that
-list's todos and notes. You can also tag individual items, for example `Buy milk #coles`.
+list's todos. You can also tag individual todos or notes, for example `Buy milk #coles`.
 Search the hashtag field to find a brand (for example `jb hi-fi`, `muji` or `bunnings`),
 or use **Show all hashtags** to browse the full catalogue. The initial view shows
 the twelve hashtags with the most locations.
@@ -157,7 +158,7 @@ Bank errands also appear as `#bank` pills in **Nearby**, and sort with nearby
 matches at the top of **Matched tasks**, even without a saved bank or ATM location.
 
 With `#errand` enabled, use it for general tasks with no set location, such as `Post a letter #errand`,
-or put it on a list to apply to its untagged todos and notes. Like `#bank`, it
+or put it on a list to apply to its untagged todos. Like `#bank`, it
 appears in **Nearby** and at the top of **Matched tasks** without a starting point
 or a saved destination. You can complete, dismiss or pause it, and it does not
 count as an item missing a nearby match. The pill retains the `#errand` label.

@@ -285,7 +285,7 @@ export const helpTopics: HelpTopic[] = [
 				paragraphs: [
 					'Open search on the home screen and type part of a folder, list or item name. Select a result to open its location. When you open a result, the saved-search breadcrumb lets you return to the results without entering the search again. Check the unchecked-only search filter if completed tasks seem to be missing.',
 					'Add hashtags within names, such as Buy milk #shopping or Weekend #home. Hashtags appear as pills and can help you find related work across lists. Selecting a tag in a list opens a search for that tag. Suggestions appear while entering hashtags you have used before.',
-					'For nearby errands, hashtags also match locations. An item with its own recognised errand hashtags uses those; otherwise it keeps its item hashtags and inherits hashtags from its list’s name. Unrelated tags such as #urgent still inherit the list’s errand location. Folder hashtags are not inherited for errands. Tag (to move) in a row menu is a separate action for moving a folder or list.'
+					'For nearby errands, hashtags also match locations. An item with its own recognised errand hashtags uses those; otherwise todos keep their item hashtags and inherit hashtags from their list’s name. Notes and subnotes do not inherit list hashtags and only appear when they carry their own recognised errand hashtag. Unrelated tags such as #urgent on todos still inherit the list’s errand location. Folder hashtags are not inherited for errands. Tag (to move) in a row menu is a separate action for moving a folder or list.'
 				]
 			},
 			{
@@ -326,7 +326,7 @@ export const helpTopics: HelpTopic[] = [
 			{
 				title: 'Give your errands a location hashtag',
 				paragraphs: [
-					'Nearby errands matches tasks and notes to places using hashtags. Try Milk #supermarket, Paper #officeworks or Screws #hardware. A hashtag on a list name applies to items without their own recognised errand hashtags. Milk #urgent still inherits Shopping #supermarket; Bread #coles uses its own destination. Recognition uses the whole catalogue, suburbs and saved places, plus your location-free errand hashtags, regardless of distance. Folder tags are not inherited.',
+					'Nearby errands matches tasks and explicitly tagged notes to places using hashtags. Try Milk #supermarket, Paper #officeworks or Screws #hardware. A hashtag on a list name applies to todos without their own recognised errand hashtags; notes and subnotes do not inherit list hashtags and only match when tagged directly. Milk #urgent still inherits Shopping #supermarket; Bread #coles uses its own destination. Recognition uses the whole catalogue, suburbs and saved places, plus your location-free errand hashtags, regardless of distance. Folder tags are not inherited.',
 					'Open 🚗 in the home header. Expand Available location hashtags to discover supported brands, shopping centres and suburbs. Search for a brand or choose Show all hashtags, then select a hashtag to browse matching locations and addresses. Suburb tags such as #brunswick use approximate suburb centres.',
 					'Location-free errand hashtags starts with #bank and #errand. Add your own, such as #shopping, or remove tags in that section of Nearby errands. Matching tasks and lists appear without a starting point or saved destination. Removing a tag keeps the original task text and any matching locations. Your tag list syncs across devices, supports undo and history, and is included in backups. Choose where to do them under Trip stops.'
 				]

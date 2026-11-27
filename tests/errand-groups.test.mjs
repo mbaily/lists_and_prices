@@ -2,14 +2,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp, merge, componentFunctions, transpile } from './helpers/app.mjs';
 
-test('todos, subtodos and notes in one list form one nearby pill with a limited inline preview', () => {
+test('todos and subtodos in one list form one nearby pill with a limited inline preview, excluding untagged notes', () => {
     const app = createApp();
     try {
         const folder = app.data.createFolder('Errands', null);
         const list = app.data.createList('Shopping #supermarket', folder, 'plain');
         const first = app.data.createItem(list, 'Milk');
         app.data.createItem(list, 'Bread', null, first);
-        app.data.createItem(list, 'Check\nopening hours', null, null, true);
+        app.data.createItem(list, 'Check\nopening hours');
+        app.data.createItem(list, 'Untagged note', null, null, true);
+        app.data.createItem(list, 'Untagged subnote', null, first, true);
         const completed = app.data.createItem(list, 'Already bought');
         app.data.updateItem(completed, { checked: true });
         const otherList = app.data.createList('Shopping #supermarket', folder, 'plain');

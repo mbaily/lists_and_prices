@@ -32,12 +32,12 @@ export function collectIncludedErrands(sources: InclusionSource[], entries: {
 				for (const entry of rows) {
 					if (found.has(entry.id)) continue;
 					const item: Item = { ...source.item, id: entry.id, name: entry.name,
-						heading: false, parentId: null, note: true, checked: false, checks: {} };
+						heading: false, parentId: null, note: false, checked: false, cancelled: false, checks: {} };
 					items.set(item.id, item);
 				}
 			}
 			for (const errand of collectErrands([...items.values()], [source.list], folders, false, locations)) {
-				found.set(errand.item.id, { ...errand, inclusion: { sourceItemId: source.item.id, type } });
+				found.set(errand.item.id, { ...errand, item: { ...errand.item, note: true }, inclusion: { sourceItemId: source.item.id, type } });
 			}
 		}
 	}

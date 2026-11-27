@@ -37,7 +37,8 @@ test('adding and removing a tag changes task eligibility, list inheritance and p
         const shopping = app.data.createItem(plain, 'Buy shoes #shopping');
         const tagged = app.data.createList('Weekend #shopping', folder, 'plain');
         const inherited = app.data.createItem(tagged, 'Buy socks #urgent');
-        const note = app.data.createItem(tagged, 'Check sizes', null, null, true);
+        const inheritedSecond = app.data.createItem(tagged, 'Check sizes');
+        const untaggedNote = app.data.createItem(tagged, 'Size chart note', null, null, true);
         const groceries = app.data.createList('Groceries #supermarket', folder, 'plain');
         const override = app.data.createItem(groceries, 'Buy bags #shopping');
         const supermarket = { id: 'shop', name: 'Shop', tags: ['supermarket'], latitude: 0, longitude: 0 };
@@ -47,7 +48,8 @@ test('adding and removing a tag changes task eligibility, list inheritance and p
         assert.equal(collect()[0].inheritsListTags, true);
         app.data.setLocationOptionalTag('#shopping', true);
         const rows = collect();
-        assert.deepEqual(rows.map(row => row.item.id), [shopping, inherited, note, override]);
+        assert.deepEqual(rows.map(row => row.item.id), [shopping, inherited, inheritedSecond, override]);
+        assert.equal(rows.some(row => row.item.id === untaggedNote), false);
         assert.equal(rows.find(row => row.item.id === inherited).inheritsListTags, true);
         assert.equal(rows.find(row => row.item.id === override).inheritsListTags, false);
         assert.ok(rows.every(nearby.isLocationOptionalErrand));

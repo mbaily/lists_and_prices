@@ -98,7 +98,7 @@ export function effectiveStartingFilter(
     return { filterEnabled: locationFilterEnabled, location: savedLocation };
 }
 
-/** Only recognized errand tags qualify; unrelated item tags still inherit list tags. */
+/** Only recognized errand tags qualify; unrelated item tags on todos still inherit list tags, while notes require their own errand tag. */
 export function collectErrands(items: Item[], lists: ListMeta[], folders: Folder[], includeCompleted = false, locations: readonly RetailLocation[] = [...defaultLocations, ...readCustomLocations()]): Errand[] {
     const errandTags = new Set([...readLocationOptionalTags(), ...availableLocationTags(locations).map(entry => entry.tag)]);
     const availableLists = new Map(lists.filter(list => list.type !== 'divider' && !isListEffectivelyArchived(list, folders)).map(list => [list.id, list]));
@@ -116,7 +116,10 @@ export function collectErrands(items: Item[], lists: ListMeta[], folders: Folder
         const list = availableLists.get(item.listId);
         if (!list || item.heading || (!includeCompleted && !item.note && isItemDone(item, folderMap.get(list.folderId)))) return [];
         const itemTags = extractTags(item.name);
-        const inheritsListTags = !itemTags.some(tag => errandTags.has(normalizeLocationTag(tag)));
+        const hasOwnErrandTag = itemTags.some(tag => errandTags.has(normalizeLocationTag(tag)));
+        // Notes and subnotes only enter errands when explicitly tagged with a recognized errand hashtag.
+        if (item.note && !hasOwnErrandTag) return [];
+        const inheritsListTags = !hasOwnErrandTag;
         // Completing a parent list hides its inherited errand, not explicitly tagged tasks.
         if (list.done && inheritsListTags) return [];
         const tags = inheritsListTags ? [...new Set([...itemTags, ...extractTags(list.name)])] : itemTags;

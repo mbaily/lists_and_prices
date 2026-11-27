@@ -55,7 +55,8 @@ test('No filter respects inherited tags, explicit custom destinations and parent
         const folder = app.data.createFolder('Errands', null);
         const list = app.data.createList('Home tasks #home', folder, 'plain');
         const parcel = app.data.createItem(list, 'Collect parcel #urgent');
-        const note = app.data.createItem(list, 'Check opening hours #weekend', null, null, true);
+        const second = app.data.createItem(list, 'Check opening hours #weekend');
+        app.data.createItem(list, 'Untagged note #weekend', null, null, true);
         const meeting = app.data.createItem(list, 'Attend meeting #office');
         const nearby = app.load('src/lib/nearbyErrands.ts');
         const pills = app.load('src/lib/nearbyPills.ts').nearbyListPills;
@@ -64,10 +65,10 @@ test('No filter respects inherited tags, explicit custom destinations and parent
         const errands = collect();
         const stops = nearby.nearbyStops(locations, null, 0, errands);
         assert.deepEqual(stops.map(stop => [stop.location.id, stop.distanceKm, stop.errands.map(errand => errand.item.id)]), [
-            [home.id, null, [parcel, note]], [overseas.id, null, [meeting]]
+            [home.id, null, [parcel, second]], [overseas.id, null, [meeting]]
         ]);
         assert.deepEqual(pills(stops, errands, 3).map(pill => [pill.id, pill.errands.map(errand => errand.item.id)]), [
-            [`list:${list}`, [parcel, note]], [`item:${meeting}`, [meeting]]
+            [`list:${list}`, [parcel, second]], [`item:${meeting}`, [meeting]]
         ]);
         app.data.updateList(list, { done: true });
         assert.deepEqual(collect().map(errand => errand.item.id), [meeting]);

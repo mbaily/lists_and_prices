@@ -16,9 +16,10 @@ test('nearby previews and stop rows use source-list tree order after top inserti
         const milk = app.data.createItem(list, 'Soy milk x 5');
         const garlic = app.data.createItem(list, 'Minced garlic #urgent');
         const heading = app.data.createItem(list, 'Pantry');
-        const headingChild = app.data.createItem(list, 'Check pantry', null, heading, true);
+        const headingChild = app.data.createItem(list, 'Check pantry', null, heading);
         const bread = app.data.createItem(list, 'Bread');
-        const milkChild = app.data.createItem(list, 'Check expiry date', null, milk, true);
+        const milkChild = app.data.createItem(list, 'Check expiry date', null, milk);
+        app.data.createItem(list, 'Untagged note', null, milk, true);
         const completed = app.data.createItem(list, 'Completed parent');
         const completedChild = app.data.createItem(list, 'Remaining child', null, completed);
         for (const [id, order] of [[garlic, -1], [heading, 0], [bread, 1], [milk, 2], [completed, 3], [headingChild, 999], [milkChild, -999], [completedChild, -999]]) app.data.updateItem(id, { order });
@@ -27,7 +28,7 @@ test('nearby previews and stop rows use source-list tree order after top inserti
         assert.equal(app.data.readAllItems()[0].id, milk, 'storage order differs from displayed order');
         const before = Y.encodeStateAsUpdate(app.doc);
         const errands = collect(app);
-        const expected = app.hierarchy.buildItemTreeOrder(app.data.readItems(list)).map(row => row.item).filter(item => !item.heading && !item.checked).map(item => item.id);
+        const expected = app.hierarchy.buildItemTreeOrder(app.data.readItems(list)).map(row => row.item).filter(item => !item.heading && !item.note && !item.checked).map(item => item.id);
         assert.deepEqual(expected, [garlic, headingChild, bread, milk, milkChild, completedChild]);
         assert.deepEqual(errands.map(errand => errand.item.id), expected);
         const stops = app.load('src/lib/nearbyErrands.ts').nearbyStops([shop], null, 5, errands);
