@@ -42,8 +42,8 @@ let _undoManager: Y.UndoManager | null = null;
 let _stopNoteNames: (() => void) | null = null;
 let _stopCacheMaintenance: (() => void) | null = null;
 let _compaction: Promise<CacheCompaction> | null = null;
-export const cacheState = $state<{ loadMs: number | null; compacting: boolean; lastCompaction: CacheCompaction | null; storedBytes: number | null; storedRecords: number | null; written: { appended: number; rewritten: number } | null; error: string | null }>({
-	loadMs: null, compacting: false, lastCompaction: null, storedBytes: null, storedRecords: null, written: null, error: null
+export const cacheState = $state<{ loadMs: number | null; compacting: boolean; lastCompaction: CacheCompaction | null; storedBytes: number | null; storedRecords: number | null; written: { appended: number; rewritten: number } | null; autoFailure: { message: string; trigger: 'hidden' | 'row-cap'; records: number; at: number } | null; autoFailureDismissed: boolean; error: string | null }>({
+	loadMs: null, compacting: false, lastCompaction: null, storedBytes: null, storedRecords: null, written: null, autoFailure: null, autoFailureDismissed: false, error: null
 });
 const COMMIT_ORIGIN = Symbol('commit-management');
 
@@ -105,7 +105,19 @@ export function initYjs(username: string, wsUrl: string) {
 			compact: () => compactLocalCache({ force: false }),
 			records: () => persistence.storedRecords ?? 0,
 			onSaved: listener => { persistence.on('saved', listener); return () => persistence.off?.('saved', listener); },
-			onError: error => { if (_doc === doc) console.warn('Local cache compaction failed; stored data retained.', error); },
+			// Temporary: surface automatic failures loudly until any cause is debugged.
+			// Shown once per session; at the row cap it would otherwise retry on every save.
+			onError: (error, trigger) => {
+				if (_doc !== doc) return;
+				console.error(`Automatic local cache tidy failed (${trigger}); stored data retained.`, error);
+				if (cacheState.autoFailure || cacheState.autoFailureDismissed) return;
+				cacheState.autoFailure = {
+					message: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+					trigger,
+					records: persistence.storedRecords ?? 0,
+					at: Date.now(),
+				};
+			},
 		});
 		reconnectYjs();
 		scheduleSync(0);
@@ -208,6 +220,8 @@ export function destroyYjs() {
 	cacheState.storedBytes = null;
 	cacheState.storedRecords = null;
 	cacheState.written = null;
+	cacheState.autoFailure = null;
+	cacheState.autoFailureDismissed = false;
 	cacheState.error = null;
 	_stopNoteNames?.();
 	_stopNoteNames = null;

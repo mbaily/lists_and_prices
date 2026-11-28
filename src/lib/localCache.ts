@@ -95,7 +95,7 @@ export interface CacheMaintenance {
 	records: () => number;
 	/** Subscribe to completed local saves; returns an unsubscribe function. */
 	onSaved: (listener: () => void) => () => void;
-	onError: (error: unknown) => void;
+	onError: (error: unknown, trigger: 'hidden' | 'row-cap') => void;
 	target?: Pick<Document, 'addEventListener' | 'removeEventListener' | 'visibilityState'>;
 }
 
@@ -103,9 +103,9 @@ export interface CacheMaintenance {
  * reached, so compaction never runs on a timer while typing. */
 export function maintainCache({ compact, records, onSaved, onError, target = globalThis.document }: CacheMaintenance): () => void {
 	let stopped = false;
-	const run = () => { if (!stopped) void compact().catch(onError); };
-	const visibility = () => { if (target?.visibilityState === 'hidden') run(); };
-	const saved = () => { if (records() >= COMPACT_MAX_RECORDS) run(); };
+	const run = (trigger: 'hidden' | 'row-cap') => { if (!stopped) void compact().catch(error => onError(error, trigger)); };
+	const visibility = () => { if (target?.visibilityState === 'hidden') run('hidden'); };
+	const saved = () => { if (records() >= COMPACT_MAX_RECORDS) run('row-cap'); };
 	target?.addEventListener('visibilitychange', visibility);
 	const unsubscribe = onSaved(saved);
 	return () => {

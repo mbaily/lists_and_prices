@@ -170,6 +170,25 @@ test('maintenance checks when hidden and at the row cap, never on a timer, and s
 	assert.equal(calls, 2);
 });
 
+test('maintenance reports which trigger failed', async () => {
+	const target = new EventTarget() as EventTarget & { visibilityState: string };
+	target.visibilityState = 'hidden';
+	const failures: string[] = [];
+	const saved = new Set<() => void>();
+	const stop = maintainCache({
+		compact: async () => { throw new Error('disk full'); },
+		records: () => COMPACT_MAX_RECORDS,
+		onSaved: listener => { saved.add(listener); return () => saved.delete(listener); },
+		onError: (error, trigger) => { failures.push(`${trigger}: ${(error as Error).message}`); },
+		target: target as unknown as Document,
+	});
+	target.dispatchEvent(new Event('visibilitychange'));
+	for (const listener of saved) listener();
+	await new Promise(resolve => setTimeout(resolve, 0));
+	assert.deepEqual(failures, ['hidden: disk full', 'row-cap: disk full']);
+	stop();
+});
+
 test('automatic compaction skips small logs and runs once the tail outgrows the snapshot', async () => {
 	const { doc, provider, db } = await fixture();
 	const source = new Y.Doc({ gc: false });
