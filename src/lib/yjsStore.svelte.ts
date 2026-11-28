@@ -42,8 +42,8 @@ let _undoManager: Y.UndoManager | null = null;
 let _stopNoteNames: (() => void) | null = null;
 let _stopCacheMaintenance: (() => void) | null = null;
 let _compaction: Promise<CacheCompaction> | null = null;
-export const cacheState = $state<{ loadMs: number | null; compacting: boolean; lastCompaction: CacheCompaction | null; error: string | null }>({
-	loadMs: null, compacting: false, lastCompaction: null, error: null
+export const cacheState = $state<{ loadMs: number | null; compacting: boolean; lastCompaction: CacheCompaction | null; storedBytes: number | null; storedRecords: number | null; written: { appended: number; rewritten: number } | null; error: string | null }>({
+	loadMs: null, compacting: false, lastCompaction: null, storedBytes: null, storedRecords: null, written: null, error: null
 });
 const COMMIT_ORIGIN = Symbol('commit-management');
 
@@ -100,8 +100,12 @@ export function initYjs(username: string, wsUrl: string) {
 		syncState.lastSyncAt = persistence.lastSyncAt;
 		syncState.hasServerState = persistence.lastSyncAt !== null;
 		docState.version++;
-		_stopCacheMaintenance = maintainCache(doc, compactLocalCache, error => {
-			if (_doc === doc) console.warn('Local cache compaction failed; stored data retained.', error);
+		cacheState.written = persistence.bytesWritten ? { ...persistence.bytesWritten } : null;
+		_stopCacheMaintenance = maintainCache({
+			compact: () => compactLocalCache({ force: false }),
+			records: () => persistence.storedRecords ?? 0,
+			onSaved: listener => { persistence.on('saved', listener); return () => persistence.off?.('saved', listener); },
+			onError: error => { if (_doc === doc) console.warn('Local cache compaction failed; stored data retained.', error); },
 		});
 		reconnectYjs();
 		scheduleSync(0);
@@ -115,6 +119,7 @@ export function initYjs(username: string, wsUrl: string) {
 	});
 	persistence.on('saved', () => {
 		if (_doc !== doc) return;
+		if (persistence.bytesWritten) cacheState.written = { ...persistence.bytesWritten };
 		localSaveState.status = 'saved';
 		localSaveState.error = null;
 	});
@@ -200,6 +205,9 @@ export function destroyYjs() {
 	cacheState.loadMs = null;
 	cacheState.compacting = false;
 	cacheState.lastCompaction = null;
+	cacheState.storedBytes = null;
+	cacheState.storedRecords = null;
+	cacheState.written = null;
 	cacheState.error = null;
 	_stopNoteNames?.();
 	_stopNoteNames = null;
@@ -392,15 +400,23 @@ export function syncNow(): Promise<void> {
 }
 
 /** Safe online or offline; never deletes the database or downloads replacements. */
-export function compactLocalCache(): Promise<CacheCompaction> {
+export function compactLocalCache({ force = true }: { force?: boolean } = {}): Promise<CacheCompaction> {
 	if (_compaction) return _compaction;
 	const doc = _doc;
 	const db = _idbProvider?.db;
 	if (!doc || !db || !idbSynced.done) return Promise.reject(new Error('Local data is still loading.'));
 	cacheState.compacting = true;
 	cacheState.error = null;
-	_compaction = compactCache(db).then(result => {
+	_compaction = compactCache(db, { force }).then(result => {
 		if (_doc === doc) {
+			cacheState.storedBytes = result.bytesAfter;
+			cacheState.storedRecords = result.recordsAfter;
+			if (_idbProvider?.db === db) {
+				_idbProvider.storedRecords = result.recordsAfter;
+				if (result.written) _idbProvider.bytesWritten = result.written;
+			}
+			if (result.written) cacheState.written = { ...result.written };
+			if (result.skipped) return result;
 			cacheState.lastCompaction = result;
 			console.log(`[Perf] Local cache: ${result.recordsBefore} → ${result.recordsAfter} records, ${result.bytesBefore} → ${result.bytesAfter} bytes in ${Math.round(result.durationMs)}ms`);
 		}

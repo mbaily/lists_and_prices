@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as Y from 'yjs';
 import { IndexeddbPersistence, storeState } from 'y-indexeddb';
-import { compactCache, maintainCache } from '../src/lib/localCache.ts';
+import { LocalPersistence } from '../src/lib/localPersistence.ts';
+import { compactCache, maintainCache, shouldCompact, COMPACT_MAX_RECORDS } from '../src/lib/localCache.ts';
 
 function rows(db: IDBDatabase): Promise<Uint8Array[]> {
 	return new Promise((resolve, reject) => {
@@ -138,21 +139,89 @@ test('provider persistence and its own compaction still work after cache replace
 	} finally { await provider.destroy(); doc.destroy(); }
 });
 
-test('maintenance runs after load, cannot be postponed by continuous edits, and stops on teardown', async (t) => {
+test('maintenance checks when hidden and at the row cap, never on a timer, and stops on teardown', async (t) => {
 	t.mock.timers.enable({ apis: ['setTimeout'] });
-	const doc = new Y.Doc();
+	const target = new EventTarget() as EventTarget & { visibilityState: string };
+	target.visibilityState = 'visible';
 	let calls = 0;
-	const stop = maintainCache(doc, async () => { calls++; }, error => { throw error; });
-	t.mock.timers.tick(1_000);
+	let records = 10;
+	const saved = new Set<() => void>();
+	const stop = maintainCache({
+		compact: async () => { calls++; },
+		records: () => records,
+		onSaved: listener => { saved.add(listener); return () => saved.delete(listener); },
+		onError: error => { throw error; },
+		target: target as unknown as Document,
+	});
+	t.mock.timers.tick(120_000);
+	for (const listener of saved) listener();
+	assert.equal(calls, 0);
+	target.dispatchEvent(new Event('visibilitychange'));
+	assert.equal(calls, 0);
+	target.visibilityState = 'hidden';
+	target.dispatchEvent(new Event('visibilitychange'));
 	assert.equal(calls, 1);
-	for (let i = 0; i < 6; i++) {
-		doc.getMap('items').set('value', i);
-		t.mock.timers.tick(10_000);
-	}
+	records = COMPACT_MAX_RECORDS;
+	for (const listener of saved) listener();
 	assert.equal(calls, 2);
-	doc.getMap('items').set('value', 7);
 	stop();
-	t.mock.timers.tick(60_000);
+	assert.equal(saved.size, 0);
+	target.dispatchEvent(new Event('visibilitychange'));
 	assert.equal(calls, 2);
+});
+
+test('automatic compaction skips small logs and runs once the tail outgrows the snapshot', async () => {
+	const { doc, provider, db } = await fixture();
+	const source = new Y.Doc({ gc: false });
+	try {
+		source.getText('note').insert(0, 'x'.repeat(300_000));
+		await append(db, [Y.encodeStateAsUpdate(source)]);
+		await compactCache(db);
+		const base = (await rows(db))[0].byteLength;
+		let vector = Y.encodeStateVector(source);
+		source.getText('note').insert(0, 'y'.repeat(Math.ceil(base * 0.9)));
+		await append(db, [Y.encodeStateAsUpdate(source, vector)]);
+		const skipped = await compactCache(db, { force: false });
+		assert.equal(skipped.skipped, true);
+		assert.equal((await rows(db)).length, 2);
+		vector = Y.encodeStateVector(source);
+		source.getText('note').insert(0, 'z'.repeat(Math.ceil(base * 0.2)));
+		await append(db, [Y.encodeStateAsUpdate(source, vector)]);
+		const compacted = await compactCache(db, { force: false });
+		assert.equal(compacted.skipped, false);
+		assert.equal((await rows(db)).length, 1);
+	} finally { await provider.destroy(); doc.destroy(); source.destroy(); }
+});
+
+test('shouldCompact thresholds', () => {
+	assert.equal(shouldCompact([1000]), false);
+	assert.equal(shouldCompact([1_000_000, 900_000]), false);
+	assert.equal(shouldCompact([1_000_000, 600_000, 400_000]), true);
+	assert.equal(shouldCompact([10_000, 200_000]), false);
+	assert.equal(shouldCompact([10_000, 300_000]), true);
+	assert.equal(shouldCompact(Array(COMPACT_MAX_RECORDS - 1).fill(10)), false);
+	assert.equal(shouldCompact(Array(COMPACT_MAX_RECORDS).fill(10)), true);
+});
+
+test('bytes written are counted per device for appends and rewrites and survive reload', async () => {
+	const name = 'test-written-' + crypto.randomUUID();
+	const doc = new Y.Doc({ gc: false });
+	const local = new LocalPersistence(name, doc);
+	await local.whenSynced;
+	doc.getText('note').insert(0, 'hello');
+	await local.flush();
+	doc.getText('note').insert(5, ' world');
+	await local.flush();
+	assert.equal(local.storedRecords, 2);
+	const appended = (await rows(local.db!)).reduce((sum, row) => sum + row.byteLength, 0);
+	assert.deepEqual(local.bytesWritten, { appended, rewritten: 0 });
+	const result = await compactCache(local.db!);
+	assert.deepEqual(result.written, { appended, rewritten: result.bytesAfter });
+	await local.destroy();
+	const reloaded = new LocalPersistence(name, new Y.Doc({ gc: false }));
+	await reloaded.whenSynced;
+	assert.deepEqual(reloaded.bytesWritten, { appended, rewritten: result.bytesAfter });
+	assert.equal(reloaded.storedRecords, 1);
+	await reloaded.destroy();
 	doc.destroy();
 });

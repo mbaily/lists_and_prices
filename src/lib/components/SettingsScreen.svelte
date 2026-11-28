@@ -36,6 +36,10 @@
 
 	// ── Backup ──────────────────────────────────────────────────────────────────
 	let backupError = $state<string | null>(null);
+	function kb(bytes: number) {
+		return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${(bytes / 1024).toFixed(1)} KB`;
+	}
+
 	function downloadBackup() {
 		if (!idbSynced.done) return;
 		backupError = null;
@@ -388,9 +392,11 @@
 
 		<section>
 			<h2>Local cache</h2>
-			<p class="hint">Your local cache is tidied automatically. You can also tidy it now; offline changes and saved history are kept.</p>
+			<p class="hint">Edits are saved as small appended updates. The cache is tidied into one copy automatically only when you leave the app and those updates are at least 256 KB and as large as the tidied copy (or sooner at 5000 updates), to limit disk writes. You can also tidy it now; offline changes and saved history are kept.</p>
 			<button disabled={commitState.isHistorical || !idbSynced.done || cacheState.compacting} onclick={tidyLocalCache}>{cacheState.compacting ? 'Tidying…' : 'Tidy local cache'}</button>
 			{#if cacheState.loadMs !== null}<p class="hint">Local data loaded in {cacheState.loadMs} ms.</p>{/if}
+			{#if cacheState.storedBytes !== null}<p class="hint">Stored: {kb(cacheState.storedBytes)} in {cacheState.storedRecords} {cacheState.storedRecords === 1 ? 'record' : 'records'}.</p>{/if}
+			{#if cacheState.written}<p class="hint">Written on this device: {kb(cacheState.written.appended)} of edits, {kb(cacheState.written.rewritten)} of tidying.</p>{/if}
 			{#if cacheState.lastCompaction}<p class="hint" role="status">Cache tidied: {cacheState.lastCompaction.recordsBefore} stored updates → {cacheState.lastCompaction.recordsAfter}.</p>{/if}
 			{#if cacheState.error}<p class="restore-err" role="alert">{cacheState.error}</p>{/if}
 		</section>

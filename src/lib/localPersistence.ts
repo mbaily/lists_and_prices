@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 import { Observable } from 'lib0/observable';
+import { addBytesWritten, readBytesWritten, BYTES_WRITTEN_KEY, type BytesWritten } from './localCache';
 
 /** Uses the existing y-indexeddb database/stores without a migration or reset.
  * Unlike its fire-and-forget writes, saved events mean a transaction committed. */
@@ -8,6 +9,9 @@ export class LocalPersistence extends Observable<'synced' | 'saving' | 'saved' |
 	synced = false;
 	lastSyncAt: number | null = null;
 	pendingSync = true;
+	/** Rows believed stored; other tabs' rows are counted when refreshed. */
+	storedRecords = 0;
+	bytesWritten: BytesWritten = { appended: 0, rewritten: 0 };
 	readonly whenSynced: Promise<void>;
 	private updates: Uint8Array[] = [];
 	private writing: Promise<void> | null = null;
@@ -70,6 +74,8 @@ export class LocalPersistence extends Observable<'synced' | 'saving' | 'saved' |
 			const lastSync = tx.objectStore('custom').get('lastSyncAt');
 			const pending = tx.objectStore('custom').get('pendingSync');
 			const confirmedKey = tx.objectStore('custom').get('syncedThroughKey');
+			const written = tx.objectStore('custom').get(BYTES_WRITTEN_KEY);
+			const count = tx.objectStore('updates').count();
 			read.onsuccess = () => {
 				try {
 					if (!this.stopped) Y.transact(this.doc, () => {
@@ -79,6 +85,8 @@ export class LocalPersistence extends Observable<'synced' | 'saving' | 'saved' |
 			};
 			tx.oncomplete = () => {
 				this.lastKey = last.result?.key;
+				this.storedRecords = count.result;
+				this.bytesWritten = readBytesWritten(written.result);
 				this.lastSyncAt = typeof lastSync.result === 'number' ? lastSync.result : null;
 				this.pendingSync = this.revision !== revision || this.updates.length > 0 || pending.result !== false || confirmedKey.result !== this.lastKey;
 				resolve();
@@ -109,11 +117,14 @@ export class LocalPersistence extends Observable<'synced' | 'saving' | 'saved' |
 								// An intervening writer is included by refresh() before sync.
 								if (last.result?.key !== this.lastKey) this.lastKey = undefined;
 								else this.lastKey = added.result;
+								this.storedRecords++;
 								resolve();
 							};
 							tx.onabort = () => reject(tx.error ?? new Error('Saving local data was interrupted.'));
-							const added = tx.objectStore('updates').add(Y.mergeUpdates(batch));
+							const merged = Y.mergeUpdates(batch);
+							const added = tx.objectStore('updates').add(merged);
 							tx.objectStore('custom').put(this.pendingSync, 'pendingSync');
+							addBytesWritten(tx.objectStore('custom'), { appended: merged.byteLength }, total => { this.bytesWritten = total; });
 						} catch (error) { tx.abort(); reject(error); }
 					});
 				} catch (error) {
