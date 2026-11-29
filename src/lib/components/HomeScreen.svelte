@@ -41,7 +41,7 @@
 	import { syncState, docState, idbSynced, commitState, exitCommitView, undoLastAction, canUndo, getUndoCount } from '$lib/yjsStore.svelte';
 	import { auth } from '$lib/auth.svelte';
 	import { settings, updateSettings } from '$lib/settings.svelte';
-	import { createSearchMatcher, type SearchMode } from '$lib/homeSearch';
+	import { createSearchMatcher, searchTerms, matchedTermIndexes, groupSearchResults, type SearchMode, type SearchGrouping, type SearchGroup } from '$lib/homeSearch';
 	import { getInsertionOrder } from '$lib/hierarchy';
 	import { DEFAULT_MARK_NAME, setDestinationMark } from '$lib/destinationMarks';
 	import { getSmartFolders, assignToReport, removeFromReport, deleteReport } from '$lib/smartFolders.svelte';
@@ -272,11 +272,11 @@
 	}
 
 	// ── Search ────────────────────────────────────────────────────────────────────
-	type SearchOptions = { mode: SearchMode; uncheckedOnly: boolean; includeUnfinishedListItems: boolean };
+	type SearchOptions = { mode: SearchMode; uncheckedOnly: boolean; includeUnfinishedListItems: boolean; grouping: SearchGrouping };
 	let showSearch = $state(false);
 	let showSavedSearches = $state(false);
 	let searchQuery = $state('');
-	let searchOptions = $state<SearchOptions>({ mode: 'phrase', uncheckedOnly: false, includeUnfinishedListItems: false });
+	let searchOptions = $state<SearchOptions>({ mode: 'phrase', uncheckedOnly: false, includeUnfinishedListItems: false, grouping: 'none' });
 	let searchInputEl = $state<HTMLInputElement | null>(null);
 	let searchToRestore = $state<({ query: string } & SearchOptions) | null>(null);
 
@@ -402,6 +402,22 @@
 			return bDate > aDate ? 1 : bDate < aDate ? -1 : 0;
 		});
 		return results;
+	});
+	// Saved searches can group results by the terms each one matches.
+	const searchGroups = $derived.by((): SearchGroup<SearchResult>[] | null => {
+		const grouping = searchOptions.grouping;
+		if (grouping === 'none' || searchOptions.mode === 'phrase') return null;
+		const terms = searchTerms(searchQuery, searchOptions.mode);
+		const listTerms = new Map<string, number[]>();
+		const termsOf = (result: SearchResult): number[] => {
+			const own = matchedTermIndexes(result.data.name, terms);
+			if (result.kind !== 'item' || !searchOptions.includeUnfinishedListItems || result.listData.done) return own;
+			// Items from a matching list also carry the terms their list matched.
+			let inherited = listTerms.get(result.listData.id);
+			if (!inherited) listTerms.set(result.listData.id, inherited = matchedTermIndexes(result.listData.name, terms));
+			return [...own, ...inherited];
+		};
+		return groupSearchResults(searchResults, terms, termsOf, grouping);
 	});
 	let rootFilterView = $state<'all' | 'unchecked' | 'checked'>('all');
 	let filterView = $derived<'all' | 'unchecked' | 'checked'>(
@@ -1168,10 +1184,10 @@
 
 	// ── Search actions ────────────────────────────────────────────────────────────
 	function startSearch(query: string, {
-		mode = 'phrase', uncheckedOnly = searchOptions.uncheckedOnly, includeUnfinishedListItems = false
+		mode = 'phrase', uncheckedOnly = searchOptions.uncheckedOnly, includeUnfinishedListItems = false, grouping = 'none'
 	}: Partial<SearchOptions> = {}) {
 		searchQuery = query;
-		searchOptions = { mode, uncheckedOnly, includeUnfinishedListItems };
+		searchOptions = { mode, uncheckedOnly, includeUnfinishedListItems, grouping: mode === 'phrase' ? 'none' : grouping };
 		searchToRestore = null;
 		activeTagFilter = null;
 		showSearch = true;
@@ -1185,7 +1201,7 @@
 		} else {
 			showSearch = false;
 			searchQuery = '';
-			searchOptions = { mode: 'phrase', uncheckedOnly: false, includeUnfinishedListItems: false };
+			searchOptions = { mode: 'phrase', uncheckedOnly: false, includeUnfinishedListItems: false, grouping: 'none' };
 		}
 	}
 
@@ -1198,7 +1214,7 @@
 		searchToRestore = query ? { query, ...searchOptions } : null;
 		showSearch = false;
 		searchQuery = '';
-		searchOptions = { mode: 'phrase', uncheckedOnly: searchOptions.uncheckedOnly, includeUnfinishedListItems: false };
+		searchOptions = { mode: 'phrase', uncheckedOnly: searchOptions.uncheckedOnly, includeUnfinishedListItems: false, grouping: 'none' };
 	}
 
 	function openSearchResult(result: SearchResult) {
@@ -1928,7 +1944,7 @@ ${bodyHtml}
 			{#if searchResults.length === 0}
 				<div class="search-empty">No results for "{searchQuery.trim()}"</div>
 			{:else}
-				{#each searchResults as result}
+				{#snippet searchResultRow(result: SearchResult)}
 					<button class="search-result-row" onclick={() => openSearchResult(result)}>
 						{#if result.kind === 'folder'}
 							<span class="result-icon">📁</span>
@@ -1962,7 +1978,15 @@ ${bodyHtml}
 							<span class="result-kind-badge">Item</span>
 						{/if}
 					</button>
-				{/each}
+				{/snippet}
+				{#if searchGroups}
+					{#each searchGroups as group (group.key)}
+						<div class="search-group-header">{group.terms.length ? group.terms.join(', ') : 'Other matches'} <span class="search-group-count">({group.results.length})</span></div>
+						{#each group.results as result}{@render searchResultRow(result)}{/each}
+					{/each}
+				{:else}
+					{#each searchResults as result}{@render searchResultRow(result)}{/each}
+				{/if}
 			{/if}
 		{:else}
 		{#if breadcrumb.length > 1 || !isInArchiveView}
@@ -3007,6 +3031,18 @@ ${bodyHtml}
 		color: var(--text2);
 		font-size: 0.95rem;
 	}
+	.search-group-header {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+		padding: 0.45rem 1rem;
+		background: var(--bg2, var(--bg));
+		border-bottom: 1px solid var(--border);
+		font-size: 0.85rem;
+		font-weight: 700;
+		color: var(--text);
+	}
+	.search-group-count { font-weight: 400; color: var(--text2); }
 	.search-result-row {
 		display: flex;
 		align-items: center;

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import { settings, updateSettings } from '$lib/settings.svelte';
-	import type { SavedSearch, SearchMode } from '$lib/homeSearch';
+	import type { SavedSearch, SearchGrouping, SearchMode } from '$lib/homeSearch';
 
 	let { initialQuery, initialMode, onRun, onClose }: {
 		initialQuery: string;
@@ -23,6 +23,7 @@
 	let mode = $state<SearchMode>('phrase');
 	let uncheckedOnly = $state(false);
 	let includeUnfinishedListItems = $state(false);
+	let grouping = $state<SearchGrouping>('none');
 	let editingId = $state<string | null>(null);
 	let error = $state('');
 
@@ -55,6 +56,7 @@
 		mode = search?.mode ?? initialMode;
 		uncheckedOnly = search?.uncheckedOnly ?? false;
 		includeUnfinishedListItems = search?.includeUnfinishedListItems ?? false;
+		grouping = search?.grouping ?? 'none';
 		error = '';
 		view = 'editor';
 		await tick();
@@ -77,7 +79,9 @@
 				query: searchQuery,
 				mode,
 				uncheckedOnly,
-				includeUnfinishedListItems
+				includeUnfinishedListItems,
+				// A phrase is a single term, so it has nothing to group by.
+				grouping: mode === 'phrase' ? 'none' : grouping
 			};
 			const savedSearches = editingId
 				? settings.savedSearches.map((entry) => entry.id === search.id ? search : entry)
@@ -129,6 +133,16 @@
 					<option value="or">OR (any term)</option>
 				</select>
 			</label>
+			{#if mode !== 'phrase'}
+				<label>
+					Group results
+					<select bind:value={grouping}>
+						<option value="none">No grouping</option>
+						<option value="term">By search term</option>
+						<option value="set">By set of matching terms (most terms first)</option>
+					</select>
+				</label>
+			{/if}
 			<label class="checkbox-option">
 				<input type="checkbox" bind:checked={includeUnfinishedListItems} />
 				Include unfinished items from matching lists
