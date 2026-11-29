@@ -1986,8 +1986,10 @@ ${bodyHtml}
 					</button>
 				{/snippet}
 				{#if searchGroups}
+					<!-- One toggle, pinned over whichever group heading is frozen at the top. -->
+					<div class="search-fullscreen-anchor"><button type="button" class="search-fullscreen-btn" onclick={() => searchFullScreenWanted = !searchFullScreen} aria-pressed={searchFullScreen} aria-label={searchFullScreen ? 'Exit full screen' : 'Show results full screen'} title={searchFullScreen ? 'Exit full screen' : 'Full screen'}>{searchFullScreen ? '⤡' : '⤢'}</button></div>
 					{#each searchGroups as group (group.key)}
-						<div class="search-group-header"><span class="search-group-title">{group.terms.length ? group.terms.join(', ') : 'Other matches'} <span class="search-group-count">({group.results.length})</span></span><button type="button" class="search-fullscreen-btn" onclick={() => searchFullScreenWanted = !searchFullScreen} aria-pressed={searchFullScreen} aria-label={searchFullScreen ? 'Exit full screen' : 'Show results full screen'} title={searchFullScreen ? 'Exit full screen' : 'Full screen'}>{searchFullScreen ? '⤡' : '⤢'}</button></div>
+						<div class="search-group-header"><span class="search-group-title">{group.terms.length ? group.terms.join(', ') : 'Other matches'} <span class="search-group-count">({group.results.length})</span></span></div>
 						{#each group.results as result}{@render searchResultRow(result)}{/each}
 					{/each}
 				{:else}
@@ -3046,11 +3048,19 @@ ${bodyHtml}
 		padding-bottom: env(safe-area-inset-bottom);
 	}
 	.search-group-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+	.search-fullscreen-anchor {
+		position: sticky;
+		top: 0;
+		z-index: 2;
+		height: 0;
+	}
 	.search-fullscreen-btn {
-		flex-shrink: 0;
-		min-width: 2.25rem;
-		min-height: 2rem;
-		margin: -0.3rem -0.5rem -0.3rem 0;
+		position: absolute;
+		top: 0;
+		right: 0.25rem;
+		width: 2.5rem;
+		height: 2.25rem;
+		padding: 0;
 		border: none;
 		background: none;
 		color: var(--text);
@@ -3065,7 +3075,9 @@ ${bodyHtml}
 		position: sticky;
 		top: 0;
 		z-index: 1;
-		padding: 0.45rem 1rem;
+		box-sizing: border-box;
+		min-height: 2.25rem;
+		padding: 0.45rem 3rem 0.45rem 1rem;
 		background: var(--bg2, var(--bg));
 		border-bottom: 1px solid var(--border);
 		font-size: 0.85rem;
