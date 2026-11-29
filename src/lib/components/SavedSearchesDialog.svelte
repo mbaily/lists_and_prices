@@ -23,6 +23,7 @@
 	let mode = $state<SearchMode>('phrase');
 	let uncheckedOnly = $state(false);
 	let includeUnfinishedListItems = $state(false);
+	let excludeLists = $state(false);
 	let grouping = $state<SearchGrouping>('none');
 	let editingId = $state<string | null>(null);
 	let error = $state('');
@@ -56,6 +57,7 @@
 		mode = search?.mode ?? initialMode;
 		uncheckedOnly = search?.uncheckedOnly ?? false;
 		includeUnfinishedListItems = search?.includeUnfinishedListItems ?? false;
+		excludeLists = search?.excludeLists ?? false;
 		grouping = search?.grouping ?? 'none';
 		error = '';
 		view = 'editor';
@@ -80,6 +82,7 @@
 				mode,
 				uncheckedOnly,
 				includeUnfinishedListItems,
+				excludeLists,
 				// A phrase is a single term, so it has nothing to group by.
 				grouping: mode === 'phrase' ? 'none' : grouping
 			};
@@ -146,6 +149,10 @@
 			<label class="checkbox-option">
 				<input type="checkbox" bind:checked={includeUnfinishedListItems} />
 				Include unfinished items from matching lists
+			</label>
+			<label class="checkbox-option">
+				<input type="checkbox" bind:checked={excludeLists} />
+				Exclude lists
 			</label>
 			<label class="checkbox-option">
 				<input type="checkbox" bind:checked={uncheckedOnly} />

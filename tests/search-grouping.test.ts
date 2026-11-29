@@ -39,3 +39,12 @@ test('saved searches restore grouping, defaulting to none and never for phrases'
 	assert.equal(b.grouping, 'none');
 	assert.equal(c.grouping, 'none');
 });
+
+test('saved searches restore Exclude lists, defaulting to off', () => {
+	const [a, b] = restoreSavedSearches([
+		{ id: '1', name: 'A', query: 'x', mode: 'or', excludeLists: true },
+		{ id: '2', name: 'B', query: 'x', mode: 'or' }
+	]);
+	assert.equal(a.excludeLists, true);
+	assert.equal(b.excludeLists, false);
+});

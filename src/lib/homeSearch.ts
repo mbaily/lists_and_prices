@@ -13,6 +13,8 @@ export interface SavedSearch {
 	mode: SearchMode;
 	uncheckedOnly: boolean;
 	includeUnfinishedListItems: boolean;
+	/** Leave lists out of the results; their unfinished items can still be included. */
+	excludeLists: boolean;
 	grouping: SearchGrouping;
 }
 
@@ -21,13 +23,14 @@ export function restoreSavedSearches(value: unknown): SavedSearch[] {
 	const searches: SavedSearch[] = [];
 	for (const entry of value) {
 		if (!entry || typeof entry !== 'object') continue;
-		const { id, name, query, mode, uncheckedOnly, includeUnfinishedListItems, grouping } = entry;
+		const { id, name, query, mode, uncheckedOnly, includeUnfinishedListItems, excludeLists, grouping } = entry;
 		if (typeof id !== 'string' || typeof query !== 'string' || !query.trim()) continue;
 		if (mode !== 'phrase' && mode !== 'and' && mode !== 'or') continue;
 		searches.push({
 			id, name: (typeof name === 'string' && name.trim()) || query.trim(), query, mode,
 			uncheckedOnly: uncheckedOnly === true,
 			includeUnfinishedListItems: includeUnfinishedListItems === true,
+			excludeLists: excludeLists === true,
 			grouping: mode !== 'phrase' && isSearchGrouping(grouping) ? grouping : 'none'
 		});
 	}

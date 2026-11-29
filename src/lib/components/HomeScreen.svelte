@@ -273,11 +273,11 @@
 	}
 
 	// ── Search ────────────────────────────────────────────────────────────────────
-	type SearchOptions = { mode: SearchMode; uncheckedOnly: boolean; includeUnfinishedListItems: boolean; grouping: SearchGrouping };
+	type SearchOptions = { mode: SearchMode; uncheckedOnly: boolean; includeUnfinishedListItems: boolean; excludeLists: boolean; grouping: SearchGrouping };
 	let showSearch = $state(false);
 	let showSavedSearches = $state(false);
 	let searchQuery = $state('');
-	let searchOptions = $state<SearchOptions>({ mode: 'phrase', uncheckedOnly: false, includeUnfinishedListItems: false, grouping: 'none' });
+	let searchOptions = $state<SearchOptions>({ mode: 'phrase', uncheckedOnly: false, includeUnfinishedListItems: false, excludeLists: false, grouping: 'none' });
 	let searchInputEl = $state<HTMLInputElement | null>(null);
 	let searchToRestore = $state<({ query: string } & SearchOptions) | null>(null);
 
@@ -374,7 +374,7 @@
 			if (searchOptions.uncheckedOnly && list.done) continue;
 			listsById.set(list.id, list);
 			if (!matches(list.name)) continue;
-			results.push({ kind: 'list', data: list, path: listPath(list) });
+			if (!searchOptions.excludeLists) results.push({ kind: 'list', data: list, path: listPath(list) });
 			if (searchOptions.includeUnfinishedListItems && !list.done) matchingListIds.add(list.id);
 		}
 		for (const folder of allListFolders) {
@@ -1190,10 +1190,10 @@
 
 	// ── Search actions ────────────────────────────────────────────────────────────
 	function startSearch(query: string, {
-		mode = 'phrase', uncheckedOnly = searchOptions.uncheckedOnly, includeUnfinishedListItems = false, grouping = 'none'
+		mode = 'phrase', uncheckedOnly = searchOptions.uncheckedOnly, includeUnfinishedListItems = false, excludeLists = false, grouping = 'none'
 	}: Partial<SearchOptions> = {}) {
 		searchQuery = query;
-		searchOptions = { mode, uncheckedOnly, includeUnfinishedListItems, grouping: mode === 'phrase' ? 'none' : grouping };
+		searchOptions = { mode, uncheckedOnly, includeUnfinishedListItems, excludeLists, grouping: mode === 'phrase' ? 'none' : grouping };
 		searchToRestore = null;
 		activeTagFilter = null;
 		showSearch = true;
@@ -1207,7 +1207,7 @@
 		} else {
 			showSearch = false;
 			searchQuery = '';
-			searchOptions = { mode: 'phrase', uncheckedOnly: false, includeUnfinishedListItems: false, grouping: 'none' };
+			searchOptions = { mode: 'phrase', uncheckedOnly: false, includeUnfinishedListItems: false, excludeLists: false, grouping: 'none' };
 		}
 	}
 
@@ -1220,7 +1220,7 @@
 		searchToRestore = query ? { query, ...searchOptions } : null;
 		showSearch = false;
 		searchQuery = '';
-		searchOptions = { mode: 'phrase', uncheckedOnly: searchOptions.uncheckedOnly, includeUnfinishedListItems: false, grouping: 'none' };
+		searchOptions = { mode: 'phrase', uncheckedOnly: searchOptions.uncheckedOnly, includeUnfinishedListItems: false, excludeLists: false, grouping: 'none' };
 	}
 
 	function openSearchResult(result: SearchResult) {
