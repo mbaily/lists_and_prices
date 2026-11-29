@@ -2,6 +2,7 @@
 	import { appUrl } from '$lib/urls';
 	import { tick, untrack } from 'svelte';
 	import {
+		mergeSavedSearches,
 		readFolders,
 		readLists,
 		readAllItems,
@@ -273,6 +274,20 @@
 	}
 
 	// ── Search ────────────────────────────────────────────────────────────────────
+	// Older versions kept saved searches in this browser only. Once local data has
+	// loaded, move them into the synced document and forget the browser copy.
+	$effect(() => {
+		if (!idbSynced.done || commitState.isHistorical) return;
+		untrack(() => {
+			if (settings.savedSearches.length === 0) return;
+			try {
+				mergeSavedSearches(settings.savedSearches);
+				updateSettings({ savedSearches: [] });
+			} catch (error) {
+				console.error('Could not move saved searches into synced data', error);
+			}
+		});
+	});
 	type SearchOptions = { mode: SearchMode; uncheckedOnly: boolean; includeUnfinishedListItems: boolean; excludeLists: boolean; grouping: SearchGrouping };
 	let showSearch = $state(false);
 	let showSavedSearches = $state(false);

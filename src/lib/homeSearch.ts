@@ -1,4 +1,7 @@
 export type SearchMode = 'phrase' | 'and' | 'or';
+
+/** Saving or removing a search is a preference change, so it stays out of undo. */
+export const SAVED_SEARCHES_ORIGIN = Symbol('saved-searches');
 /** How results are grouped: not at all, under each matching term, or by the exact set of matching terms. */
 export type SearchGrouping = 'none' | 'term' | 'set';
 

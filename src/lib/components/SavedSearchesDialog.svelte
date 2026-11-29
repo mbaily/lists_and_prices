@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import { settings, updateSettings } from '$lib/settings.svelte';
+	import { docState } from '$lib/yjsStore.svelte';
+	import { readSavedSearches, saveSavedSearch, deleteSavedSearch } from '$lib/data';
 	import type { SavedSearch, SearchGrouping, SearchMode } from '$lib/homeSearch';
 
 	let { initialQuery, initialMode, onRun, onClose }: {
@@ -10,6 +11,8 @@
 		onClose: () => void;
 	} = $props();
 	const titleId = $props.id();
+	// Saved searches live in the synced document, so they follow the account.
+	const savedSearches = $derived.by(() => { void docState.version; try { return readSavedSearches(); } catch { return []; } });
 	const modeLabels: Record<SearchMode, string> = { phrase: 'Phrase', and: 'AND', or: 'OR' };
 	type ListView = 'quick' | 'manage';
 	let dialog: HTMLDialogElement;
@@ -86,10 +89,7 @@
 				// A phrase is a single term, so it has nothing to group by.
 				grouping: mode === 'phrase' ? 'none' : grouping
 			};
-			const savedSearches = editingId
-				? settings.savedSearches.map((entry) => entry.id === search.id ? search : entry)
-				: [...settings.savedSearches, search];
-			updateSettings({ savedSearches });
+			saveSavedSearch(search);
 		} catch {
 			error = 'Could not save this search.';
 			return;
@@ -99,7 +99,7 @@
 
 	function remove() {
 		try {
-			updateSettings({ savedSearches: settings.savedSearches.filter((entry) => entry.id !== editingId) });
+			if (editingId) deleteSavedSearch(editingId);
 		} catch {
 			error = 'Could not remove this search.';
 			return;
@@ -165,9 +165,9 @@
 			</div>
 		</form>
 	{:else}
-		{#if settings.savedSearches.length}
+		{#if savedSearches.length}
 			<ul bind:this={list}>
-				{#each settings.savedSearches as search (search.id)}
+				{#each savedSearches as search (search.id)}
 					<li>
 						<button type="button" class="search-entry" onclick={() => view === 'manage' ? openEditor(search) : run(search)}>
 							<span>{search.name}</span>
@@ -179,7 +179,7 @@
 		{:else}
 			<p class="empty">No saved searches yet.</p>
 		{/if}
-		{#if view === 'quick' && settings.savedSearches.length}
+		{#if view === 'quick' && savedSearches.length}
 			<button bind:this={listAction} type="button" onclick={() => showList('manage')}>Manage</button>
 		{:else}
 			<button bind:this={listAction} type="button" onclick={() => openEditor()}>New search</button>

@@ -17,6 +17,7 @@ import { validateLocations, normalizeLocationTag, type RetailLocation } from './
 import { isStartingLocation, type StartingLocation } from './startingLocation';
 import { defaultHotSuburbIds, isHotSuburbIds } from './hotSuburbs';
 import { ADD_MODE_ORIGIN, isAddMode, type AddMode } from './addMode';
+import { restoreSavedSearches, SAVED_SEARCHES_ORIGIN, type SavedSearch } from './homeSearch';
 import { checklistFingerprint, isNearbyChecklistState, NEARBY_CHECKLIST_MEMBERSHIP_ORIGIN, NEARBY_DAY_ORIGIN, type NearbyChecklistState } from './nearbyChecklist';
 import { importNameKey } from './importText';
 import { isIncludedErrandId } from './includeEntries';
@@ -1762,6 +1763,7 @@ export interface BackupFile {
 	nearbyDay?: NearbyDay | null;
 	errandPlaces?: Record<string, string>;
 	errandPlaceHistory?: Record<string, string[]>;
+	savedSearches?: SavedSearch[];
 }
 
 /** Current application data. Device preferences and named history are separate. */
@@ -1799,7 +1801,8 @@ export function exportBackup(): BackupFile {
 		pausedErrandItemIds: readPausedErrandItemIds(),
 		nearbyDay: readSavedNearbyDay(),
 		errandPlaces: readErrandPlaces(),
-		errandPlaceHistory: readErrandPlaceHistory()
+		errandPlaceHistory: readErrandPlaceHistory(),
+		savedSearches: readSavedSearches()
 	};
 	validateBackup(backup);
 	return backup;
@@ -1809,7 +1812,7 @@ export function exportBackup(): BackupFile {
 export function validateBackup(value: unknown): asserts value is BackupFile {
 	if (!isRecord(value)) throw new Error('Invalid backup: expected a JSON object.');
 	if (value.version !== 1 && value.version !== 2) throw new Error(`Unsupported backup version: ${String(value.version)}. Update the app if this file came from a newer release.`);
-	const fields = new Set(['version', 'exported', 'folders', 'lists', 'items', 'sheets', 'smartFolders', 'favouriteFolders', 'listFolders', 'customLocations', 'locationOptionalTags', 'startingLocation', 'nearbyLocationFilterEnabled', 'hotSuburbIds', 'nearbyPreviewLimit', 'nearbyRecentlyModifiedFirst', 'nearbyChecklist', 'pausedErrandTags', 'pausedErrandItemIds', 'nearbyDay', 'errandPlaces', 'errandPlaceHistory']);
+	const fields = new Set(['version', 'exported', 'folders', 'lists', 'items', 'sheets', 'smartFolders', 'favouriteFolders', 'listFolders', 'customLocations', 'locationOptionalTags', 'startingLocation', 'nearbyLocationFilterEnabled', 'hotSuburbIds', 'nearbyPreviewLimit', 'nearbyRecentlyModifiedFirst', 'nearbyChecklist', 'pausedErrandTags', 'pausedErrandItemIds', 'nearbyDay', 'errandPlaces', 'errandPlaceHistory', 'savedSearches']);
 	for (const key of Object.keys(value)) if (!fields.has(key)) throw new Error(`Unrecognized backup section: ${key}. This backup may require a newer app.`);
 	if (value.exported !== undefined && (typeof value.exported !== 'string' || !Number.isFinite(Date.parse(value.exported)))) throw new Error('Invalid backup export date.');
 	const backup = value as unknown as BackupFile;
@@ -1828,6 +1831,7 @@ export function validateBackup(value: unknown): asserts value is BackupFile {
 	if (backup.nearbyDay != null && !isNearbyDay(backup.nearbyDay)) throw new Error('Invalid nearby day plan.');
 	if (backup.errandPlaces !== undefined && (!isRecord(backup.errandPlaces) || Object.entries(backup.errandPlaces).some(([id, place]) => !id.trim() || typeof place !== 'string' || !place.trim()))) throw new Error('Invalid errand places.');
 	if (backup.errandPlaceHistory !== undefined && (!isRecord(backup.errandPlaceHistory) || Object.entries(backup.errandPlaceHistory).some(([tag, names]) => !/^\w+$/.test(tag) || !Array.isArray(names) || names.some(name => typeof name !== 'string' || !name.trim())))) throw new Error('Invalid errand place history.');
+	if (backup.savedSearches !== undefined && (!Array.isArray(backup.savedSearches) || restoreSavedSearches(backup.savedSearches).length !== backup.savedSearches.length)) throw new Error('Invalid saved searches.');
 	if (backup.startingLocation != null && !isStartingLocation(backup.startingLocation)) throw new Error('Invalid starting location.');
 	if (backup.nearbyLocationFilterEnabled !== undefined && typeof backup.nearbyLocationFilterEnabled !== 'boolean') throw new Error('Invalid nearby location filter.');
 	if (backup.hotSuburbIds !== undefined && !isHotSuburbIds(backup.hotSuburbIds)) throw new Error('Invalid hot suburbs.');
@@ -1978,6 +1982,12 @@ export function importBackup(backup: BackupFile, mode: 'replace' | 'merge'): voi
 		const placeHistory = doc.getMap<string[]>('errand-place-history');
 		if (mode === 'replace') placeHistory.clear();
 		for (const [tag, names] of Object.entries(backup.errandPlaceHistory ?? {})) placeHistory.set(tag, [...names]);
+		const savedSearches = doc.getMap<StoredSavedSearch>(SAVED_SEARCHES_KEY);
+		if (mode === 'replace') savedSearches.clear();
+		const firstOrder = nextSavedSearchOrder(savedSearches);
+		restoreSavedSearches(backup.savedSearches ?? []).forEach((search, index) => {
+			savedSearches.set(search.id, { ...search, order: savedSearches.get(search.id)?.order ?? firstOrder + index });
+		});
 	});
 }
 
@@ -2278,6 +2288,65 @@ export function setLocationOptionalTag(tag: string, enabled: boolean): void {
 	const normalized = normalizeLocationTag(tag);
 	if (!/^\w+$/.test(normalized)) throw new Error('Use one hashtag with letters, numbers or underscores.');
 	getMutableDoc().getMap<boolean>('location-optional-tags').set(normalized, enabled);
+}
+
+// ── Saved searches (synced, not in undo) ─────────────────────────────────────
+const SAVED_SEARCHES_KEY = 'saved-searches';
+type StoredSavedSearch = SavedSearch & { order: number };
+
+function nextSavedSearchOrder(map: Y.Map<StoredSavedSearch>): number {
+	let max = -1;
+	for (const entry of map.values()) if (typeof entry?.order === 'number' && entry.order > max) max = entry.order;
+	return max + 1;
+}
+
+function savedSearchContent(search: SavedSearch): string {
+	const { id: _id, ...content } = search;
+	return JSON.stringify(Object.keys(content).sort().map((key) => [key, content[key as keyof typeof content]]));
+}
+
+/** Saved searches in the order they were added. Identical searches saved from two devices appear once. */
+export function readSavedSearches(): SavedSearch[] {
+	const entries = [...getDoc().getMap<StoredSavedSearch>(SAVED_SEARCHES_KEY).values()]
+		.filter((entry) => entry && typeof entry === 'object')
+		.sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+	const seen = new Set<string>();
+	return restoreSavedSearches(entries).filter((search) => {
+		const key = savedSearchContent(search);
+		if (seen.has(key)) return false;
+		seen.add(key);
+		return true;
+	});
+}
+
+export function saveSavedSearch(search: SavedSearch): void {
+	const [valid] = restoreSavedSearches([search]);
+	if (!valid) throw new Error('Invalid saved search.');
+	const doc = getMutableDoc();
+	const map = doc.getMap<StoredSavedSearch>(SAVED_SEARCHES_KEY);
+	doc.transact(() => map.set(valid.id, { ...valid, order: map.get(valid.id)?.order ?? nextSavedSearchOrder(map) }), SAVED_SEARCHES_ORIGIN);
+}
+
+export function deleteSavedSearch(id: string): void {
+	const doc = getMutableDoc();
+	doc.transact(() => doc.getMap(SAVED_SEARCHES_KEY).delete(id), SAVED_SEARCHES_ORIGIN);
+}
+
+/** Adds searches kept by older versions in this browser, skipping ones the account already has. */
+export function mergeSavedSearches(searches: SavedSearch[]): number {
+	const doc = getMutableDoc();
+	const map = doc.getMap<StoredSavedSearch>(SAVED_SEARCHES_KEY);
+	const existing = new Set(readSavedSearches().map(savedSearchContent));
+	let added = 0;
+	doc.transact(() => {
+		for (const search of restoreSavedSearches(searches)) {
+			if (map.has(search.id) || existing.has(savedSearchContent(search))) continue;
+			map.set(search.id, { ...search, order: nextSavedSearchOrder(map) });
+			existing.add(savedSearchContent(search));
+			added++;
+		}
+	}, SAVED_SEARCHES_ORIGIN);
+	return added;
 }
 
 export function readCustomLocations(): RetailLocation[] {

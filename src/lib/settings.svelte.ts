@@ -27,6 +27,7 @@ interface Settings {
 	quickListName: string;
 	showNearbyReturnLink: boolean;
 	useBuiltInMelbourneLocations: boolean;
+	/** Legacy: saved searches from before they synced. Moved into the document on load, then emptied. */
 	savedSearches: SavedSearch[];
 }
 
