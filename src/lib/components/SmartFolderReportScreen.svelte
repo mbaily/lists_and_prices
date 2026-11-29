@@ -15,11 +15,17 @@
 		type Folder
 	} from '$lib/data';
 	import { getSmartFolders } from '$lib/smartFolders.svelte';
-	import { splitWithTags } from '$lib/tags';
+	import { base } from '$app/paths';
+	import { reportNameParts, reportIncludes, reportPlainName, type ReportInclude } from '$lib/reportIncludes';
+	import { calendarLine, type CalendarSection } from '$lib/calendarInclude';
+	import type { BillSection } from '$lib/billsInclude';
+	import { simpleTodoPageUrl } from '$lib/simpleTodo';
+	import BillsInclude from './BillsInclude.svelte';
+	import CalendarInclude from './CalendarInclude.svelte';
 
 	let { reportName, mode = 'smart-folder', onBack }: { reportName: string; mode?: 'smart-folder' | 'favourites'; onBack: () => void } = $props();
 
-	type ItemEntry = { name: string; date: string; isNote: boolean; children: ItemEntry[] };
+	type ItemEntry = { name: string; date: string; isNote: boolean; includes: ReportInclude[]; children: ItemEntry[] };
 	type ListBlock = { listName: string; listId: string; items: ItemEntry[] };
 	type FolderBlock = { folderName: string; folderId: string; lists: ListBlock[] };
 
@@ -46,6 +52,7 @@
 				name: i.name,
 				date: formatDate(i.createdAt),
 				isNote: i.note,
+				includes: reportIncludes(i.name),
 				children: buildItemTree(allListItems, i.id, folder)
 			}));
 	}
@@ -83,14 +90,16 @@
 			for (const list of folderLists) {
 				const listItems = allItems.filter((i) => i.listId === list.id);
 				const topItems = listItems
+					// Top-level notes only appear when they include bills or calendar events.
 					.filter(
-						(i) => !isItemDone(i, folder) && !i.heading && !i.note && (i.parentId ?? null) === null
+						(i) => !isItemDone(i, folder) && !i.heading && (!i.note || reportIncludes(i.name).length > 0) && (i.parentId ?? null) === null
 					)
 					.sort((a, b) => a.order - b.order)
 					.map((i) => ({
 						name: i.name,
 						date: formatDate(i.createdAt),
-						isNote: false,
+						isNote: i.note,
+						includes: reportIncludes(i.name),
 						children: buildItemTree(listItems, i.id, folder)
 					}));
 				if (topItems.length > 0) {
@@ -101,6 +110,62 @@
 		}
 		return result;
 	});
+
+	// ── Bills and calendar includes, loaded once from Simple Todo for the whole report ──
+	function collectSections(): { bills: BillSection[]; calendar: CalendarSection[] } {
+		const bills = new Set<BillSection>();
+		const calendar = new Set<CalendarSection>();
+		const visit = (entries: ItemEntry[]) => {
+			for (const entry of entries) {
+				for (const include of entry.includes) {
+					if (include.type === 'bills') bills.add(include.section);
+					else calendar.add(include.section);
+				}
+				visit(entry.children);
+			}
+		};
+		for (const fb of folderBlocks) for (const lb of fb.lists) visit(lb.items);
+		return { bills: [...bills].sort(), calendar: [...calendar].sort() };
+	}
+	const includeSections = $derived.by(collectSections);
+	// Keep the arrays stable while the set of sections is unchanged, so the loaders do not refetch.
+	let billSectionsUsed = $state<BillSection[]>([]);
+	let calendarSectionsUsed = $state<CalendarSection[]>([]);
+	$effect(() => {
+		const { bills, calendar } = includeSections;
+		if (bills.join() !== billSectionsUsed.join()) billSectionsUsed = bills;
+		if (calendar.join() !== calendarSectionsUsed.join()) calendarSectionsUsed = calendar;
+	});
+	let billsLoader = $state<BillsInclude | undefined>();
+	let calendarLoader = $state<CalendarInclude | undefined>();
+	const calendarUrl = simpleTodoPageUrl('calendar', base);
+	const billsUrl = simpleTodoPageUrl('bills', base);
+
+	type IncludeLine = { text: string; important?: boolean; muted?: boolean };
+	function includeLines(include: ReportInclude): IncludeLine[] {
+		if (include.type === 'bills') {
+			const view = billsLoader?.sectionView(include.section);
+			if (!view || view.status === 'loading') return [{ text: 'Loading bills…', muted: true }];
+			if (view.status === 'error') return [{ text: view.message, muted: true }];
+			if (view.status === 'unavailable') return [{ text: 'Section unavailable.', muted: true }];
+			return view.entries.length ? view.entries.map((text) => ({ text })) : [{ text: 'No entries.', muted: true }];
+		}
+		const view = calendarLoader?.sectionView(include.section);
+		if (!view || view.status === 'loading') return [{ text: 'Loading calendar events…', muted: true }];
+		if (view.status === 'error') return [{ text: view.message, muted: true }];
+		if (view.status === 'unavailable') return [{ text: 'Section unavailable.', muted: true }];
+		// The report lists outstanding work, so completed events are left out.
+		const open = view.entries.filter((entry) => !entry.completed);
+		return open.length ? open.map((entry) => ({ text: calendarLine(entry.label, entry.title), important: entry.isImportant })) : [{ text: 'No events.', muted: true }];
+	}
+	/** One item's lines; a bill or event shown by an earlier section of the same item is not repeated. */
+	function itemIncludeLines(item: ItemEntry): { include: ReportInclude; lines: IncludeLine[] }[] {
+		const seen = new Set<string>();
+		return item.includes.map((include) => ({
+			include,
+			lines: includeLines(include).filter((line) => line.muted || (!seen.has(line.text) && !!seen.add(line.text)))
+		}));
+	}
 
 	// Lookup maps for resolving [[ref]] display names
 	const allItemsById = $derived.by((): Map<string, Item> => {
@@ -168,7 +233,10 @@
 	function addItemLines(lines: string[], items: ItemEntry[], indent: string) {
 		for (const item of items) {
 			const prefix = item.isNote ? '↳ ' : '• ';
-			lines.push(`${indent}${prefix}${item.name}${item.date ? `  (${item.date})` : ''}`);
+			lines.push(`${indent}${prefix}${reportPlainName(item.name)}${item.date ? `  (${item.date})` : ''}`);
+			for (const block of itemIncludeLines(item)) {
+				for (const line of block.lines) lines.push(`${indent}    - ${line.muted ? `(${line.text})` : line.text}${line.important ? '  ⚠️ Important' : ''}`);
+			}
 			if (item.children.length > 0) addItemLines(lines, item.children, indent + '  ');
 		}
 	}
@@ -211,6 +279,10 @@
 		</button>
 	</header>
 
+	<!-- Invisible loaders: fetch each bills and calendar section once for the whole report. -->
+	{#if billSectionsUsed.length}<BillsInclude bind:this={billsLoader} sections={billSectionsUsed} displaySections={[]} />{/if}
+	{#if calendarSectionsUsed.length}<CalendarInclude bind:this={calendarLoader} sections={calendarSectionsUsed} displaySections={[]} />{/if}
+
 	<div class="rf-body">
 		{#if folderBlocks.length === 0}
 			<p class="rf-empty">(No uncompleted todos found)</p>
@@ -226,8 +298,15 @@
 						{#snippet renderItem(item: ItemEntry, depth: number)}
 							<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
 							<div class="rf-item rf-clickable" style="margin-left: {depth * 2}ch" onclick={() => navigateToList(lb.listId)}>
-									{#if item.isNote}<span class="rf-note-mark">↳ </span>{:else}<span class="rf-bullet">• </span>{/if}{#each splitWithTags(item.name) as part}{#if part.type === 'url'}<a class="rf-url" href={part.value} target="_blank" rel="noopener noreferrer" onclick={(e) => e.stopPropagation()}>{part.value}</a>{:else if part.type === 'tag'}<span class="rf-tag-pill" onclick={(e) => e.stopPropagation()}>{part.value}</span>{:else if part.type === 'item-ref' || part.type === 'list-ref' || part.type === 'folder-ref' || part.type === 'wiki-ref'}<a class="rf-ref-pill" href={part.type === 'wiki-ref' ? `#wiki:${encodeURI(slugifyWikiPage(part.value))}` : `#l/${encodeURIComponent(lb.listId)}`} onclick={(e) => { e.stopPropagation(); if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; if (part.type !== 'wiki-ref') { e.preventDefault(); navigateToList(lb.listId); } }}>{resolveRefName(part.type, part.value)}</a>{:else}{part.value}{/if}{/each}{#if item.date}<span class="rf-date"> ({item.date})</span>{/if}
+									{#if item.isNote}<span class="rf-note-mark">↳ </span>{:else}<span class="rf-bullet">• </span>{/if}{#each reportNameParts(item.name) as part}{#if part.type === 'include'}<a class="rf-ref-pill" href={part.include.type === 'bills' ? billsUrl : calendarUrl} target="_blank" rel="noopener noreferrer" onclick={(e) => e.stopPropagation()}>{part.label}</a>{:else}{#if part.type === 'url'}<a class="rf-url" href={part.value} target="_blank" rel="noopener noreferrer" onclick={(e) => e.stopPropagation()}>{part.value}</a>{:else if part.type === 'tag'}<span class="rf-tag-pill" onclick={(e) => e.stopPropagation()}>{part.value}</span>{:else if part.type === 'item-ref' || part.type === 'list-ref' || part.type === 'folder-ref' || part.type === 'wiki-ref'}<a class="rf-ref-pill" href={part.type === 'wiki-ref' ? `#wiki:${encodeURI(slugifyWikiPage(part.value))}` : `#l/${encodeURIComponent(lb.listId)}`} onclick={(e) => { e.stopPropagation(); if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; if (part.type !== 'wiki-ref') { e.preventDefault(); navigateToList(lb.listId); } }}>{resolveRefName(part.type, part.value)}</a>{:else}{part.value}{/if}{/if}{/each}{#if item.date}<span class="rf-date"> ({item.date})</span>{/if}
 								</div>
+								{#each itemIncludeLines(item) as block}
+									{#each block.lines as line}
+										<div class="rf-include-line" class:rf-include-muted={line.muted} class:rf-important={line.important} style="margin-left: {(depth + 1) * 2}ch">
+											{#if line.muted}{line.text}{:else}<span class="rf-bullet">- </span><a class="rf-include-link" href={block.include.type === 'bills' ? billsUrl : calendarUrl} target="_blank" rel="noopener noreferrer">{line.text}</a>{#if line.important}<span class="rf-important-badge"> ⚠️ Important</span>{/if}{/if}
+										</div>
+									{/each}
+								{/each}
 								{#each item.children as child}
 									{@render renderItem(child, depth + 1)}
 								{/each}
@@ -355,6 +434,28 @@
 	.rf-url {
 		color: #89b4fa;
 		word-break: break-all;
+	}
+	.rf-include-line {
+		color: #ddd;
+		word-break: break-word;
+	}
+	.rf-include-link {
+		color: inherit;
+		text-decoration: none;
+	}
+	.rf-include-link:hover { text-decoration: underline; }
+	.rf-include-muted {
+		color: #888;
+		font-style: italic;
+	}
+	.rf-important {
+		border-left: 3px solid #f87171;
+		padding-left: 4px;
+		background: rgba(220, 38, 38, 0.2);
+	}
+	.rf-important-badge {
+		color: #fca5a5;
+		font-size: 0.85em;
 	}
 	.rf-tag-pill {
 		color: #f38ba8;

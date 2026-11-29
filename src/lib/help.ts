@@ -224,7 +224,8 @@ export const helpTopics: HelpTopic[] = [
 				title: 'Understand what appears',
 				paragraphs: [
 					'The report groups tasks by folder and list, using their regular order. Rearranging the favourites shortcuts does not rearrange the report. Only lists with an outstanding top-level todo produce a report block. Archived folders and lists, completed lists, completed todos and headings are excluded.',
-					'Subtasks appear indented beneath an included todo. Subnotes attached to that todo can appear too, marked with ↳. Standalone top-level notes are excluded. If a parent todo is complete, its branch is excluded even if a child is still incomplete. Named checkboxes use the last configured checkbox to decide completion.',
+					'Subtasks appear indented beneath an included todo. Subnotes attached to that todo can appear too, marked with ↳. Standalone top-level notes are excluded unless they contain a bills or calendar include. If a parent todo is complete, its branch is excluded even if a child is still incomplete. Named checkboxes use the last configured checkbox to decide completion.',
+					'Bills and calendar includes such as [[bills:upcoming]] or [[calendar:today]] load from Simple Todo and are listed beneath their item, one per line. Completed calendar events are left out, and a bill shown by one section of an item is not repeated by another. :icon and :wrap do not change the report. Copy as text includes the same lines. If Simple Todo cannot be reached or you are signed out, the report says so beneath the item.',
 					'In the live report, select a folder, list or task to open its source in the app. Use the copy control for a plain-text summary. Settings → Report font size changes the report’s text size. If the report is empty, check that your favourites contain active lists with incomplete top-level tasks.'
 				]
 			}
@@ -267,7 +268,7 @@ export const helpTopics: HelpTopic[] = [
 				title: 'Inclusion rules and missing tasks',
 				paragraphs: [
 					'A report includes lists directly inside its assigned folders. Assign subfolders separately if you want their lists as well. Archived folders or ancestors, archived lists and lists marked complete are excluded. A list appears only when it has an incomplete top-level todo.',
-					'Completed todos and headings are excluded. Top-level notes are excluded too. Under an included todo, incomplete subtasks and attached subnotes are shown with indentation. A completed parent removes its branch from the report, so an incomplete child under that parent will not appear on its own.',
+					'Completed todos and headings are excluded. Top-level notes are excluded too, unless they contain a bills or calendar include. Under an included todo, incomplete subtasks and attached subnotes are shown with indentation. A completed parent removes its branch from the report, so an incomplete child under that parent will not appear on its own.',
 					'For a folder with named checkboxes, the last checkbox decides completion. If a task disappears earlier than expected, check that final stage and the list’s completion checkbox. The report follows regular folder, list and item order; it does not use the favourites bar’s shortcut order.',
 					'The built-in ⭐ Favourites report appears in the same menu. It uses starred folders and lists instead of named report assignments and has the same task inclusion rules. Use it for a quick overview, or create named reports when you want a separate selection of folders.'
 				]
