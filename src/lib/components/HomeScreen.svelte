@@ -201,6 +201,7 @@
 			if (e.key === 'Escape' && !document.querySelector('.backdrop') && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLSelectElement)) { e.preventDefault(); showNearby = false; }
 			return;
 		}
+		if (searchFullScreen && e.key === 'Escape') { e.preventDefault(); searchFullScreenWanted = false; return; }
 		// Do not trigger global shortcuts if the user is typing in an input
 		if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLElement && e.target.isContentEditable)) return;
 		
@@ -419,6 +420,11 @@
 		};
 		return groupSearchResults(searchResults, terms, termsOf, grouping);
 	});
+
+	// Grouped results can fill the screen; leaving search or grouping turns it off.
+	let searchFullScreenWanted = $state(false);
+	const searchFullScreen = $derived(searchFullScreenWanted && showSearch && !!searchQuery.trim() && searchGroups !== null);
+	$effect(() => { if (!showSearch) searchFullScreenWanted = false; });
 	let rootFilterView = $state<'all' | 'unchecked' | 'checked'>('all');
 	let filterView = $derived<'all' | 'unchecked' | 'checked'>(
 		currentFolderId && currentFolderId !== ARCHIVE_ID 
@@ -1938,7 +1944,7 @@ ${bodyHtml}
 		{/if}
 
 		<!-- Up button -->
-		<div class="content">
+		<div class="content" class:search-fullscreen={searchFullScreen}>
 		{#if showSearch && searchQuery.trim()}
 			<!-- Search results -->
 			{#if searchResults.length === 0}
@@ -1981,7 +1987,7 @@ ${bodyHtml}
 				{/snippet}
 				{#if searchGroups}
 					{#each searchGroups as group (group.key)}
-						<div class="search-group-header">{group.terms.length ? group.terms.join(', ') : 'Other matches'} <span class="search-group-count">({group.results.length})</span></div>
+						<div class="search-group-header"><span class="search-group-title">{group.terms.length ? group.terms.join(', ') : 'Other matches'} <span class="search-group-count">({group.results.length})</span></span><button type="button" class="search-fullscreen-btn" onclick={() => searchFullScreenWanted = !searchFullScreen} aria-pressed={searchFullScreen} aria-label={searchFullScreen ? 'Exit full screen' : 'Show results full screen'} title={searchFullScreen ? 'Exit full screen' : 'Full screen'}>{searchFullScreen ? '⤡' : '⤢'}</button></div>
 						{#each group.results as result}{@render searchResultRow(result)}{/each}
 					{/each}
 				{:else}
@@ -3031,7 +3037,31 @@ ${bodyHtml}
 		color: var(--text2);
 		font-size: 0.95rem;
 	}
+	.content.search-fullscreen {
+		position: fixed;
+		inset: 0;
+		z-index: 60;
+		background: var(--bg);
+		padding-top: env(safe-area-inset-top);
+		padding-bottom: env(safe-area-inset-bottom);
+	}
+	.search-group-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+	.search-fullscreen-btn {
+		flex-shrink: 0;
+		min-width: 2.25rem;
+		min-height: 2rem;
+		margin: -0.3rem -0.5rem -0.3rem 0;
+		border: none;
+		background: none;
+		color: var(--text);
+		font-size: 1.15rem;
+		line-height: 1;
+		cursor: pointer;
+	}
 	.search-group-header {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
 		position: sticky;
 		top: 0;
 		z-index: 1;
