@@ -2,9 +2,10 @@
 	import { docState, commitState, undoLastAction, canUndo, getUndoCount, exitCommitView, getDoc } from '$lib/yjsStore.svelte';
 	import { readItemRichText } from '$lib/noteText';
 	import { onDestroy, tick, untrack } from 'svelte';
-	import { buildItemTreeOrder, getCompletedNoteIds, type TreeItem } from '$lib/hierarchy';
+	import { buildItemTreeOrder, getCompletedNoteIds, hideCollapsedDescendants, collapsedAncestorIds, type TreeItem } from '$lib/hierarchy';
 	import {
 		readItems,
+		setItemCollapsed,
 		readAllItems,
 		readLists,
 		readFolders,
@@ -383,14 +384,14 @@
 		const combo = [...modifiers, keyName].join('+');
 
 		if (combo === settings.keybindings?.['up'] || combo === settings.keybindings?.['down']) {
-			if (filteredTreeItems.length === 0) return;
+			if (shownTreeItems.length === 0) return;
 			e.preventDefault();
 			const dir = combo === settings.keybindings?.['up'] ? -1 : 1;
 			let nextIdx = activeCursorIndex + dir;
-			if (nextIdx < 0) nextIdx = filteredTreeItems.length - 1;
-			if (nextIdx >= filteredTreeItems.length) nextIdx = 0;
+			if (nextIdx < 0) nextIdx = shownTreeItems.length - 1;
+			if (nextIdx >= shownTreeItems.length) nextIdx = 0;
 			
-			const nextId = filteredTreeItems[nextIdx].item.id;
+			const nextId = shownTreeItems[nextIdx].item.id;
 			cursorMemory[listId] = nextId;
 
 			// Scroll into view
@@ -398,9 +399,9 @@
 				document.getElementById('item-' + nextId)?.scrollIntoView({ block: 'nearest' });
 			});
 		} else if (combo === settings.keybindings?.['open']) {
-			if (activeCursorIndex >= 0 && activeCursorIndex < filteredTreeItems.length) {
+			if (activeCursorIndex >= 0 && activeCursorIndex < shownTreeItems.length) {
 				e.preventDefault();
-				const item = filteredTreeItems[activeCursorIndex].item;
+				const item = shownTreeItems[activeCursorIndex].item;
 				if (item.note && (item.fullScreen || commitState.isHistorical)) fullScreenNoteId = item.id;
 				else startEditName(item);
 			}
@@ -552,13 +553,48 @@
 				return treeItems.filter(({ item }) => visibleIds.has(item.id));
 			})()
 	);
+	// ── Collapsed tasks and notes ────────────────────────────────────────────
+	// Saved on the item (synced, not in undo). Read-only views fold locally only.
+	let collapseOverrides = $state<Record<string, boolean>>({});
+	$effect(() => { void listId; void commitState.isHistorical; collapseOverrides = {}; });
+	const itemsById = $derived(new Map(items.map((item) => [item.id, item])));
+	function isCollapsed(id: string): boolean {
+		return collapseOverrides[id] ?? itemsById.get(id)?.collapsed === true;
+	}
+	function setCollapsed(id: string, collapsed: boolean) {
+		if (canEditList) {
+			delete collapseOverrides[id];
+			setItemCollapsed(id, collapsed);
+		} else {
+			collapseOverrides[id] = collapsed;
+		}
+	}
+	// A toggle only appears when the current filter leaves a child to show.
+	const collapsibleIds = $derived(new Set(filteredTreeItems.flatMap(({ item }) => {
+		const parent = item.parentId === null ? undefined : itemsById.get(item.parentId);
+		return parent && !parent.heading ? [parent.id] : [];
+	})));
+	const shownTreeItems = $derived(hideCollapsedDescendants(filteredTreeItems, items, isCollapsed));
+	// Links, search results and adding a child reveal the target by unfolding its ancestors.
+	$effect(() => {
+		const targets: [string, boolean][] = [];
+		if (highlightItemId) targets.push([highlightItemId, false]);
+		if (addParentId) targets.push([addParentId, true]);
+		if (targets.length === 0) return;
+		untrack(() => {
+			for (const [id, includeSelf] of targets) {
+				for (const ancestor of collapsedAncestorIds(items, id, isCollapsed, includeSelf)) setCollapsed(ancestor, false);
+			}
+		});
+	});
+
 	// Folder rows share root order with items and are never hidden by a filter.
 	const allRows = $derived(listRows(treeItems, viewFolders));
 	const visibleRows = $derived.by(() => {
-		const visible = new Set(filteredTreeItems.map(({ item }) => item.id));
+		const visible = new Set(shownTreeItems.map(({ item }) => item.id));
 		return allRows.filter((row) => row.folder || visible.has(row.item.id));
 	});
-	let activeCursorIndex = $derived(activeCursorId ? filteredTreeItems.findIndex(i => i.item.id === activeCursorId) : -1);
+	let activeCursorIndex = $derived(activeCursorId ? shownTreeItems.findIndex(i => i.item.id === activeCursorId) : -1);
 	let selectionMode = $state(false);
 	let selectedIds = $state<Set<string>>(new Set());
 
@@ -2756,6 +2792,17 @@
 				data-item-id={item.id}
 				style={level > 0 ? `padding-left:calc(0.75rem + ${level} * 1.5rem)` : undefined}
 			>
+				{#if !item.heading && collapsibleIds.has(item.id)}
+					{@const folded = isCollapsed(item.id)}
+					<button type="button" class="collapse-toggle" aria-expanded={!folded}
+						aria-label={folded ? `Expand ${tName(item.name)}` : `Collapse ${tName(item.name)}`}
+						title={folded ? 'Show subtasks and subnotes' : 'Hide subtasks and subnotes'}
+						onpointerdown={(e) => { e.stopPropagation(); cancelLongPress(); }}
+						onkeydown={(e) => e.stopPropagation()}
+						onclick={(e) => { e.stopPropagation(); setCollapsed(item.id, !folded); }}>{folded ? '▸' : '▾'}</button>
+				{:else if !item.heading && collapsibleIds.size > 0}
+					<span class="collapse-toggle collapse-spacer" aria-hidden="true"></span>
+				{/if}
 				{#if item.heading}
 					<!-- Heading: full-width bold label, no checkbox, no price -->
 					{#if selectionMode}
@@ -4448,6 +4495,23 @@
 		font-weight: 600;
 		cursor: pointer;
 	}
+	.collapse-toggle {
+		flex-shrink: 0;
+		width: 1.4rem;
+		height: 1.6rem;
+		margin: 0 -0.2rem 0 -0.35rem;
+		padding: 0;
+		border: none;
+		background: none;
+		color: var(--text-muted, var(--text));
+		font-size: 0.95rem;
+		line-height: 1;
+		cursor: pointer;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+	.collapse-spacer { cursor: default; }
 	.note-icon {
 		font-size: var(--row-icon-size, 1.1rem);
 		flex-shrink: 0;

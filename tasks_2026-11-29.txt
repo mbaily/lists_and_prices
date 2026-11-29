@@ -1,0 +1,13 @@
+Lists and prices Nov - Dec 2026 tasks
+
+* Expanding and contracting tree nodes (subnotes and subtasks)
+  Spec (agreed 2026-11-29, built in v0.0.161):
+  - Todos and notes with children get a ▾/▸ toggle at the left of the row; headings don't.
+    The toggle only shows when the current filter leaves at least one child visible.
+    Other rows get a blank space of the same width so they stay aligned.
+  - A tap folds only that row; children keep their own state at every level.
+  - Default is expanded. State is saved on the item: synced, not in Undo, not an edit (updatedAt unchanged).
+  - A link or search result to a hidden child, adding a subtask, or Parent here unfolds the ancestors and saves that.
+  - Read-only/history views can fold locally without saving.
+  - Only the list view hides rows; selection, move, delete, Copy as, reports, Nearby errands, DokuWiki and the move picker are unchanged.
+  - Keyboard cursor skips hidden rows. No collapse-all, count badge or shortcuts.

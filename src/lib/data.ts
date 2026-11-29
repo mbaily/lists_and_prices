@@ -7,7 +7,7 @@ import { getFolders, getLists, getItems, getListFolders, getDoc, getMutableDoc, 
 import { removeFromAllReports } from './smartFolders.svelte';
 import { readFolderCheckboxes, addCheckbox, renameCheckbox, removeCheckbox, orderCheckboxes, replaceFolderCheckboxes, type FolderCheckbox } from './folderCheckboxes';
 import { readFolderDefaultItems, isFolderDefaultItems, addDefaultItem, updateDefaultItem, removeDefaultItem, orderDefaultItems, replaceFolderDefaultItems, type FolderDefaultItem } from './folderDefaultItems';
-import { resolveParentLinks, compareOrder, getInsertionOrder } from './hierarchy';
+import { resolveParentLinks, compareOrder, getInsertionOrder, COLLAPSE_ORIGIN } from './hierarchy';
 import { planItemMove, planListEntryMove, type ItemMoveDestination } from './itemMove';
 import { listFolderDescendants } from './listFolders';
 import { readItemName, getItemText, hasItemText, initializeItemText, replaceItemText, readItemRichText, replaceItemRichText, type RichTextOperation } from './noteText';
@@ -654,6 +654,8 @@ export interface Item {
 	note: boolean;
 	pinned: boolean;
 	fullScreen?: boolean;
+	/** Hides this task's or note's children in the list view. Synced, not in undo. */
+	collapsed?: boolean;
 	createdAt: string | null;
 	updatedAt: string | null;
 	/** Per-named-checkbox state, keyed by FolderCheckbox.id. Only meaningful
@@ -730,6 +732,7 @@ function yMapToItem(m: Y.Map<unknown>): Item {
 		note: (m.get('note') as boolean) ?? false,
 		pinned: (m.get('pinned') as boolean) ?? false,
 		fullScreen: (m.get('fullScreen') as boolean) ?? false,
+		...(m.get('collapsed') === true ? { collapsed: true } : {}),
 		createdAt: (m.get('createdAt') as string | null) ?? null,
 		updatedAt: (m.get('updatedAt') as string | null) ?? null,
 		checks,
@@ -796,6 +799,18 @@ export function updateItem(id: string, patch: Partial<Omit<Item, 'id' | 'listId'
 		const keys = changes.map(([key]) => key);
 		if (!(keys.length === 1 && keys[0] === 'order')) m.set('updatedAt', new Date().toISOString());
 	});
+}
+
+/** Folds or unfolds a task's or note's children. A view preference: kept out
+ *  of undo and does not change the item's updatedAt. */
+export function setItemCollapsed(id: string, collapsed: boolean): void {
+	const doc = getMutableDoc();
+	const m = findYMap(getItems(doc), id);
+	if (!m || (m.get('collapsed') === true) === collapsed) return;
+	doc.transact(() => {
+		if (collapsed) m.set('collapsed', true);
+		else m.delete('collapsed');
+	}, COLLAPSE_ORIGIN);
 }
 
 /** Sets a single named checkbox's state on an item. Stored as its own Yjs key

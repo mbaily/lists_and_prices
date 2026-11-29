@@ -5,7 +5,7 @@ export const MAX_BACKUP_BYTES = 100 * 1024 * 1024;
 type RecordKind = 'folders' | 'favouriteFolders' | 'lists' | 'items' | 'listFolders' | 'clipboardItems' | 'sheets';
 const common = ['id', 'name', 'order', 'createdAt', 'updatedAt'];
 const archivable = ['color', 'favouriteOrder', 'favouriteParentId', 'done', 'favourite', 'archived', 'archivedPrevId', 'archivedNextId', 'filterView'];
-const itemFields = [...common, 'price', 'qty', 'checked', 'cancelled', 'checks', 'checkedNames', 'heading', 'parentId', 'note', 'pinned', 'fullScreen', 'richText'];
+const itemFields = [...common, 'price', 'qty', 'checked', 'cancelled', 'checks', 'checkedNames', 'heading', 'parentId', 'note', 'pinned', 'fullScreen', 'collapsed', 'richText'];
 const fields: Record<RecordKind, Set<string>> = {
 	folders: new Set([...common, ...archivable, 'parentId', 'foldersFirst', 'localNav', 'checkboxes', 'defaultItems']),
 	favouriteFolders: new Set(['id', 'name', 'parentId', 'order']),
@@ -15,7 +15,7 @@ const fields: Record<RecordKind, Set<string>> = {
 	clipboardItems: new Set([...itemFields, 'folder']),
 	sheets: new Set([...common, 'folderId', 'cells'])
 };
-const booleanFields = ['done', 'favourite', 'archived', 'foldersFirst', 'localNav', 'defaultIsNote', 'journalMode', 'checked', 'cancelled', 'heading', 'note', 'pinned', 'fullScreen', 'folder'];
+const booleanFields = ['done', 'favourite', 'archived', 'foldersFirst', 'localNav', 'defaultIsNote', 'journalMode', 'checked', 'cancelled', 'heading', 'note', 'pinned', 'fullScreen', 'collapsed', 'folder'];
 const unsafeKeys = new Set(['__proto__', 'constructor', 'prototype']);
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

@@ -104,6 +104,7 @@ export const helpTopics: HelpTopic[] = [
 				title: 'Break work into smaller pieces',
 				paragraphs: [
 					'Use Add Subtask or Add Subnote from an item’s menu to add a child beneath it. The input shows which parent you are adding to. Cancel that parent selection when you want to add a top-level item again. Child items are indented so their relationship is visible.',
+					'A todo or note with children shows ▾ at the start of its row. Tap it to fold the children away (▸) and tap again to show them. Each level folds on its own, so a subtask you folded stays folded when you reopen its parent. Folding syncs across your devices, is not part of Undo and does not count as an edit. Opening a link or search result to a folded child, or adding a subtask under a folded parent, unfolds the way to it. In history views you can fold to read, but nothing is saved. Folded children are still included when you select, move, delete or copy the parent, and in reports, Nearby errands and DokuWiki.',
 					'Parent here makes an item the destination for repeated additions. The Parent bar shows the active destination, and Cancel ends that mode. Its insertion order has a separate setting, so you can choose whether new children appear at the top or bottom.',
 					'Make Heading turns a top-level task into a section heading. Headings organise the list and do not count as todos or contribute to a price total. Use Unheading to change it back. Drag handles reorder items, and selection actions can move items under a different parent.'
 				]

@@ -41,6 +41,41 @@ export function getInsertionOrder(siblings: { order: number }[], position: 'top'
 		: siblings.reduce((max, item) => Math.max(max, item.order), -Infinity) + 1;
 }
 
+/** Folding a task or note is a view preference, so it stays out of undo. */
+export const COLLAPSE_ORIGIN = Symbol('collapse');
+
+/** Drop the rows beneath a collapsed task or note. Each node keeps its own
+ * state, so a collapsed grandchild stays collapsed when its parent reopens. */
+export function hideCollapsedDescendants<T extends { item: Item }>(rows: T[], items: Item[], isCollapsed: (id: string) => boolean): T[] {
+	const byId = new Map(resolveParentLinks(items).map((item) => [item.id, item]));
+	const hidden = new Map<string, boolean>();
+	function underCollapsed(id: string): boolean {
+		const cached = hidden.get(id);
+		if (cached !== undefined) return cached;
+		const parentId = byId.get(id)?.parentId ?? null;
+		const parent = parentId === null ? undefined : byId.get(parentId);
+		hidden.set(id, false);
+		const result = !!parent && ((!parent.heading && isCollapsed(parent.id)) || underCollapsed(parent.id));
+		hidden.set(id, result);
+		return result;
+	}
+	return rows.filter(({ item }) => !underCollapsed(item.id));
+}
+
+/** The item itself (when asked) and every collapsed task or note above it. */
+export function collapsedAncestorIds(items: Item[], id: string, isCollapsed: (id: string) => boolean, includeSelf = false): string[] {
+	const byId = new Map(resolveParentLinks(items).map((item) => [item.id, item]));
+	const result: string[] = [];
+	const seen = new Set<string>();
+	let current = includeSelf ? byId.get(id) : byId.get(byId.get(id)?.parentId ?? '');
+	while (current && !seen.has(current.id)) {
+		seen.add(current.id);
+		if (!current.heading && isCollapsed(current.id)) result.push(current.id);
+		current = current.parentId === null ? undefined : byId.get(current.parentId);
+	}
+	return result;
+}
+
 export interface TreeItem {
 	item: Item;
 	level: number;
