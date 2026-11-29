@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
 	import { getDoc, getMutableDoc, getItems, getLists, docState, commitState } from '$lib/yjsStore.svelte';
-	import { readWikiPage, readWikiPages, saveWikiPage, deleteWikiPage, findWikiBacklinks, type WikiPage, type WikiRevision } from '$lib/wiki/data';
+	import { readWikiPage, readWikiPages, saveWikiPage, deleteWikiPage, findWikiBacklinks, renameWikiPage, isWikiPageRenamable, type WikiPage, type WikiRevision } from '$lib/wiki/data';
+	import { readAllItems, updateItem } from '$lib/data';
 	import {
 		renderDokuWiki,
 		slugifyWikiPage,
@@ -54,6 +55,10 @@
 	let newPageTitle = $state('');
 	let newPageNamespace = $state('');
 	let showDeleteConfirm = $state(false);
+	let showRenameModal = $state(false);
+	let renameId = $state('');
+	let renameTitle = $state('');
+	let renameError = $state('');
 	let copyFeedback = $state(false);
 
 	let viewportHeight = $state('100vh');
@@ -557,6 +562,30 @@
 		navigateToPage('start');
 	}
 
+	function openRenameModal() {
+		if (!currentPage) return;
+		renameId = currentPage.id;
+		renameTitle = currentPage.title;
+		renameError = '';
+		showRenameModal = true;
+	}
+
+	function handleRenamePage() {
+		if (commitState.isHistorical || !currentPage) return;
+		const oldId = currentPage.id;
+		try {
+			const result = renameWikiPage(getMutableDoc(), oldId, renameId, renameTitle, readAllItems(), (id, name) => updateItem(id, { name }));
+			const replace = (slug: string) => (slug === oldId ? result.id : slug);
+			history = history.map(replace);
+			trace = [...new Set(trace.map(replace))];
+			currentPageId = result.id;
+			if (typeof window !== 'undefined') window.history.replaceState(null, '', `#wiki:${encodeURI(result.id)}`);
+			showRenameModal = false;
+		} catch (e) {
+			renameError = e instanceof Error ? e.message : 'Could not rename this page.';
+		}
+	}
+
 	function navigateToNamespace(ns: string) {
 		const startPage = findNamespaceStartPage(ns, allPages);
 		if (startPage) {
@@ -742,6 +771,17 @@
 				>
 					{copyFeedback ? '✓' : '🔗'}
 				</button>
+				{#if !commitState.isHistorical && currentPage && isWikiPageRenamable(currentPageId)}
+					<button
+						type="button"
+						class="hdr-btn"
+						onclick={openRenameModal}
+						title="Rename or move page"
+						aria-label="Rename or move page"
+					>
+						🏷️
+					</button>
+				{/if}
 				{#if !commitState.isHistorical && currentPage && currentPageId !== 'start'}
 					<button
 						type="button"
@@ -1297,6 +1337,53 @@
 				<div class="dialog-actions">
 					<button type="button" class="cancel-btn" onclick={() => (showNewPageModal = false)}>Cancel</button>
 					<button type="button" class="confirm-btn" onclick={createNewPage} disabled={!newPageTitle.trim()}>Create</button>
+				</div>
+			</div>
+		</div>
+	{/if}
+
+	<!-- Rename / Move Page Dialog -->
+	{#if showRenameModal && currentPage}
+		{@const targetId = slugifyWikiPage(renameId)}
+		<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+		<div class="dialog-backdrop" onclick={(e) => { if (e.target === e.currentTarget) showRenameModal = false; }}>
+			<div class="dialog-box">
+				<h3>🏷️ Rename or move page</h3>
+
+				<div class="dialog-field">
+					<label for="rename-page-id">Page name (use namespace:page to move it):</label>
+					<input
+						id="rename-page-id"
+						type="text"
+						class="dialog-input"
+						bind:value={renameId}
+						oninput={() => (renameError = '')}
+						onkeydown={(e) => { if (e.key === 'Enter') handleRenamePage(); }}
+					/>
+				</div>
+
+				<div class="dialog-field">
+					<label for="rename-page-title">Title:</label>
+					<input
+						id="rename-page-title"
+						type="text"
+						class="dialog-input"
+						bind:value={renameTitle}
+						onkeydown={(e) => { if (e.key === 'Enter') handleRenamePage(); }}
+					/>
+				</div>
+
+				<div class="dialog-slug-preview">
+					New ID: <code>{targetId}</code>
+					{#if targetId !== currentPage.id && (backlinks.wikiPages.length > 0 || backlinks.items.length > 0)}
+						<br />Links in {backlinks.wikiPages.length} {backlinks.wikiPages.length === 1 ? 'page' : 'pages'} and {backlinks.items.length} {backlinks.items.length === 1 ? 'todo or note' : 'todos and notes'} will be updated.
+					{/if}
+				</div>
+				{#if renameError}<p class="dialog-error" role="alert">{renameError}</p>{/if}
+
+				<div class="dialog-actions">
+					<button type="button" class="cancel-btn" onclick={() => (showRenameModal = false)}>Cancel</button>
+					<button type="button" class="confirm-btn" onclick={handleRenamePage} disabled={!renameId.trim() || (targetId === currentPage.id && renameTitle.trim() === currentPage.title)}>Rename</button>
 				</div>
 			</div>
 		</div>
@@ -1992,6 +2079,11 @@
 		font-size: 0.85rem;
 		font-weight: 600;
 		color: var(--text2);
+	}
+	.dialog-error {
+		color: #dc2626;
+		font-size: 0.85rem;
+		margin: 0.25rem 0 0.75rem;
 	}
 	.dialog-slug-preview {
 		background: var(--bg2);

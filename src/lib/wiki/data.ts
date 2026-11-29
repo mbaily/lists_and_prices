@@ -4,6 +4,7 @@
  */
 import * as Y from 'yjs';
 import { extractWikiLinks, slugifyWikiPage } from './dokuwiki';
+import { resolveNamespaceLink } from './namespaces';
 import { thinRevisions, type WikiRevision } from './revisions';
 import { splitWithTags } from '$lib/tags';
 
@@ -181,6 +182,109 @@ export function deleteWikiPage(doc: Y.Doc, id: string): boolean {
 		return true;
 	}
 	return false;
+}
+
+/** Pages that cannot be renamed: the wiki home and pages that belong to a todo, note or list. */
+export function isWikiPageRenamable(id: string): boolean {
+	const slug = slugifyWikiPage(id);
+	return slug !== 'start' && !slug.startsWith('item:') && !slug.startsWith('list:');
+}
+
+/**
+ * Rewrite one page's wiki links after a rename so each still reaches the page it
+ * reached before. Links to the renamed page point at its new id; any other link
+ * whose meaning would change (a relative link in a page that moved namespace, or
+ * a bare link that a new page id would now capture) becomes absolute.
+ */
+export function rewriteWikiLinksForRename(
+	content: string,
+	slugBefore: string,
+	slugAfter: string,
+	existsBefore: (slug: string) => boolean,
+	existsAfter: (slug: string) => boolean,
+	oldId: string,
+	newId: string
+): string {
+	return content.replace(/\[\[([^\]]+)\]\]/g, (raw) => {
+		const link = extractWikiLinks(raw, slugBefore, existsBefore)[0];
+		if (!link || link.type !== 'wiki') return raw;
+		const target = link.target === oldId ? newId : link.target;
+		const inside = raw.slice(2, -2).trim();
+		const pipe = inside.indexOf('|');
+		const rawTarget = (pipe === -1 ? inside : inside.slice(0, pipe)).trim();
+		if (resolveNamespaceLink(rawTarget, slugAfter, existsAfter) === target) return raw;
+		return `[[:${target}${link.label !== undefined ? `|${link.label}` : ''}]]`;
+	});
+}
+
+/** Replace [[wiki:old]] references in a todo or note name, keeping any label. */
+export function rewriteItemWikiRefs(name: string, oldId: string, newId: string): string {
+	return name.replace(/\[\[wiki:([^\]|]+)(\|[^\]]*)?\]\]/g, (raw, target: string, label?: string) =>
+		slugifyWikiPage(target) === oldId ? `[[wiki:${newId}${label ?? ''}]]` : raw);
+}
+
+/**
+ * Rename (and possibly move to another namespace) a wiki page in one undoable
+ * transaction, keeping its history and updating links in other pages and items.
+ * `items` are the current todos and notes; `renameItem` saves a changed item name.
+ */
+export function renameWikiPage(
+	doc: Y.Doc,
+	oldId: string,
+	newIdInput: string,
+	newTitle: string,
+	items: { id: string; name: string }[],
+	renameItem: (id: string, name: string) => void
+): { id: string; pages: number; items: number } {
+	const oldSlug = slugifyWikiPage(oldId);
+	const newSlug = slugifyWikiPage(newIdInput);
+	const wikiMap = getWiki(doc);
+	const source = wikiMap.get(oldSlug);
+	if (!(source instanceof Y.Map)) throw new Error('This page no longer exists.');
+	if (!isWikiPageRenamable(oldSlug)) throw new Error('This page cannot be renamed.');
+	if (!isWikiPageRenamable(newSlug)) throw new Error('Choose a different page name.');
+	if (newSlug !== oldSlug && wikiMap.has(newSlug)) throw new Error(`A page called "${newSlug}" already exists.`);
+
+	const before = new Set(readWikiPages(doc).map((page) => page.id));
+	const after = new Set(before);
+	after.delete(oldSlug);
+	after.add(newSlug);
+	const existsBefore = (slug: string) => before.has(slug);
+	const existsAfter = (slug: string) => after.has(slug);
+	let pageCount = 0;
+	let itemCount = 0;
+
+	doc.transact(() => {
+		if (newSlug !== oldSlug) {
+			const moved = new Y.Map<unknown>();
+			source.forEach((value, key) => moved.set(key, value));
+			moved.set('id', newSlug);
+			wikiMap.delete(oldSlug);
+			wikiMap.set(newSlug, moved);
+
+			for (const slug of before) {
+				const page = wikiMap.get(slug === oldSlug ? newSlug : slug);
+				if (!(page instanceof Y.Map)) continue;
+				const content = (page.get('content') as string) || '';
+				const rewritten = rewriteWikiLinksForRename(content, slug, slug === oldSlug ? newSlug : slug, existsBefore, existsAfter, oldSlug, newSlug);
+				if (rewritten !== content) {
+					page.set('content', rewritten);
+					if (slug !== oldSlug) pageCount++;
+				}
+			}
+			for (const item of items) {
+				const name = rewriteItemWikiRefs(item.name, oldSlug, newSlug);
+				if (name !== item.name) {
+					renameItem(item.id, name);
+					itemCount++;
+				}
+			}
+		}
+		const page = readWikiPage(doc, newSlug)!;
+		const title = newTitle.trim() || page.title;
+		if (title !== page.title) saveWikiPage(doc, newSlug, { title, content: page.content, summary: `Renamed from ${page.title}` });
+	});
+	return { id: newSlug, pages: pageCount, items: itemCount };
 }
 
 /**
