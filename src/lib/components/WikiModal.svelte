@@ -1930,10 +1930,12 @@
 	}
 	:global(.wiki-rendered li.wiki-task-item) {
 		list-style: none;
+		margin: 0.15rem 0;
+	}
+	:global(.wiki-rendered .wiki-task-row) {
 		display: flex;
 		align-items: baseline;
 		gap: 0.45rem;
-		margin: 0.15rem 0;
 	}
 	:global(.wiki-rendered input.wiki-checkbox) {
 		cursor: pointer;
@@ -1947,15 +1949,15 @@
 		cursor: not-allowed;
 		opacity: 0.6;
 	}
-	:global(.wiki-rendered .wiki-task-item.wiki-task-checked .wiki-task-text) {
+	:global(.wiki-rendered .wiki-task-item.wiki-task-checked > .wiki-task-row .wiki-task-text) {
 		text-decoration: line-through;
 		color: var(--text2);
 		opacity: 0.85;
 	}
-	:global(.wiki-rendered .wiki-task-item.wiki-task-cancelled) {
+	:global(.wiki-rendered .wiki-task-item.wiki-task-cancelled > .wiki-task-row) {
 		opacity: 0.55;
 	}
-	:global(.wiki-rendered .wiki-task-item.wiki-task-cancelled .wiki-task-text) {
+	:global(.wiki-rendered .wiki-task-item.wiki-task-cancelled > .wiki-task-row .wiki-task-text) {
 		text-decoration: line-through;
 		color: var(--text2);
 	}

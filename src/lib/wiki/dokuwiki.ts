@@ -751,8 +751,11 @@ function renderListHierarchy(items: WikiListItem[], options: RenderOptions): str
 			const disabled = options.disableCheckboxes ? ' disabled' : '';
 			const stateClass = item.taskState ? ` wiki-task-${item.taskState}` : '';
 			result += `<li class="wiki-task-item${stateClass}" data-line="${item.lineIndex ?? ''}">`;
+			// Checkbox and text share a flex row; nested lists follow below it inside the <li>.
+			result += `<span class="wiki-task-row">`;
 			result += `<input type="checkbox" class="wiki-checkbox" data-line="${item.lineIndex ?? ''}" data-state="${item.taskState || 'open'}"${checked}${disabled} aria-label="Task item" />`;
 			result += `<span class="wiki-task-text">${renderInline(item.items[0], options)}</span>`;
+			result += `</span>`;
 		} else {
 			result += `<li>${renderInline(item.items[0], options)}`;
 		}

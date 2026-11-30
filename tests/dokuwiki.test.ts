@@ -166,6 +166,17 @@ test('renderDokuWiki renders task lists with open, checked and cancelled checkbo
 	strictEqual(html.includes('<span class="wiki-task-text">Nested task</span>'), true);
 });
 
+test('renderDokuWiki nests an indented task below its parent row, not inside it', () => {
+	const html = renderDokuWiki('  [ ] Parent\n    [ ] Child\n  [ ] Sibling');
+	// The parent's checkbox+text row closes before the nested list opens, inside the same <li>.
+	strictEqual(
+		html.includes('<span class="wiki-task-text">Parent</span></span><ul class="wiki-list wiki-task-list"><li class="wiki-task-item wiki-task-open" data-line="1">'),
+		true,
+		html
+	);
+	strictEqual(html.includes('<span class="wiki-task-text">Child</span></span></li></ul></li><li class="wiki-task-item wiki-task-open" data-line="2">'), true, html);
+});
+
 test('renderDokuWiki respects disableCheckboxes option', () => {
 	const markup = `  [ ] Task 1\n  [x] Task 2`;
 	const html = renderDokuWiki(markup, { disableCheckboxes: true });
