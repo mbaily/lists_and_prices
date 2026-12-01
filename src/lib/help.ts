@@ -252,7 +252,7 @@ export const helpTopics: HelpTopic[] = [
 					'Open the ⋮ menu beside a folder and select 📋 Smart Folder.',
 					'Enter a name under New report name and choose Add. This creates the report and assigns the current folder to it.',
 					'For another folder, open the same dialog and tick the existing report under Assign to report. Repeat for each folder you want to include.',
-					'Use the gear beside a report under Assign to report to turn on Show table of contents. Folders start collapsed in live reports and new HTML snapshots. Use the arrow to expand a folder, or select its name to jump to its section.',
+					'Use the gear beside a report under Assign to report to turn on Show table of contents. Folders start collapsed in live reports and new HTML snapshots. Use the arrow to expand a folder, or select its name to jump to its section. Use Hide contents and Show contents to toggle the panel and return to the same place in the index.',
 					'Untick a report to remove just the current folder from it. The delete-report control removes the report group’s assignments; it does not delete the folders or tasks.',
 					'Choose Done, then open 📋 Smart Folder Reports in the home header to find your report by name.'
 				]

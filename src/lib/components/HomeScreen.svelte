@@ -1483,7 +1483,15 @@
 		}
 		if (hasContents) {
 			const contents = renderContents(buildReportContents(folderBlocks, resolveItemLabel));
-			bodyHtml = `<div class="report-layout"><nav class="report-contents" aria-label="Table of contents"><details open><summary>Contents</summary>${contents}</details></nav><main>${bodyHtml}</main></div>`;
+			bodyHtml = `<div class="report-layout">
+<nav class="report-contents" aria-label="Table of contents">
+	<details open>
+		<summary><span class="report-contents-show">Show contents</span><span class="report-contents-hide">Hide contents</span></summary>
+		${contents}
+	</details>
+</nav>
+<main>${bodyHtml}</main>
+</div>`;
 		}
 
 		const html = `<!DOCTYPE html>

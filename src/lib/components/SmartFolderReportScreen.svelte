@@ -300,7 +300,10 @@
 			{#if hasContents}
 				<nav class="report-contents" aria-label="Table of contents">
 					<details open>
-						<summary>Contents</summary>
+						<summary>
+							<span class="report-contents-show">Show contents</span>
+							<span class="report-contents-hide">Hide contents</span>
+						</summary>
 						{#snippet renderContents(entries: ReportContentsEntry[])}
 							<ul>
 								{#each entries as entry (entry.id)}
