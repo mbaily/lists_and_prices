@@ -46,9 +46,43 @@ TRIP STOPS WITHIN 25 KM`);
 	]);
 });
 
+test('including subfolders keeps the selected folder and applies the list selector at each depth', () => {
+	const folders = [folder('projects', 'Projects', 0), folder('second', 'Second child', 5, 'projects'),
+		folder('first', 'First child', 1, 'projects'), folder('grandchild', 'Grandchild', 0, 'first'),
+		folder('great-grandchild', 'Great-grandchild', 0, 'grandchild'), folder('elsewhere', 'Elsewhere', 3)];
+	const lists = folders.flatMap(({ id }) => [list(`${id}-later`, id, 3), list(`${id}-first`, id, 1)]);
+	const cases: [string, string[]][] = [
+		[' DEPTH 0', ['projects']],
+		[' DEPTH 1', ['projects', 'first', 'second']],
+		[' DEPTH 2', ['projects', 'first', 'grandchild', 'second']],
+		['', ['projects', 'first', 'grandchild', 'great-grandchild', 'second']]
+	];
+	for (const [depth, expected] of cases) {
+		const query = parseSmartReportQuery(`FOLDER ID projects INCLUDE SUBFOLDERS${depth} | FIRST LIST WITH ALL TODOS`);
+		const { sections, messages } = resolveSmartReportQuery(query, folders, lists);
+		assert.deepEqual(messages, []);
+		assert.deepEqual(sections.map(section => section.kind === 'folder' && [section.folder?.id, section.lists.map(({ list, todos }) => [list.id, todos])]),
+			expected.map(id => [id, [[`${id}-first`, 'all']]]));
+	}
+});
+
+test('depth is relative to the selected path, and overlapping selections are only shown once', () => {
+	const folders = [folder('parent', 'Project', 0), folder('child', 'Project notes', 0, 'parent'),
+		folder('grandchild', 'Journal', 0, 'child'), folder('deep', 'Archive draft', 0, 'grandchild')];
+	const lists = folders.map(({ id }) => list(id, id, 0));
+	const query = parseSmartReportQuery(`ROOT / FOLDER "Project" / FIRST FOLDER INCLUDE SUBFOLDERS DEPTH 1
+FOLDERS MATCHING "Project" INCLUDE SUBFOLDERS DEPTH 1
+TRIP STOPS`);
+	const { sections, messages } = resolveSmartReportQuery(query, folders, lists);
+	assert.deepEqual(messages, []);
+	assert.deepEqual(sections.map(section => section.kind === 'folder' ? section.folder?.id : 'trip'), ['child', 'grandchild', 'parent', 'trip']);
+});
+
 test('invalid queries identify their line and unavailable selectors leave other sections usable', () => {
 	assert.throws(() => parseSmartReportQuery('FOLDER "Projects"\nTRIP STOPS WITHIN 3'), /Line 2: Trip radius/);
 	assert.throws(() => parseSmartReportQuery('FOLDER "Projects" | LISTS 5 TO 2'), /end of a range/);
+	assert.throws(() => parseSmartReportQuery('FOLDER "Projects" INCLUDE SUBFOLDERS DEPTH -1'), /Line 1: Depth must be a non-negative whole number/);
+	assert.throws(() => parseSmartReportQuery('FOLDER "Projects" INCLUDE SUBFOLDERS DEPTH 1.5'), /Depth must be a non-negative whole number/);
 	assert.throws(() => parseSmartReportQuery('FOLDER "Projects'), /Line 1: Use double quotes/);
 	assert.throws(() => parseSmartReportQuery('TRIP STOPS\nTRIP STOPS'), /Line 2: Include TRIP STOPS once/);
 	const { sections, messages } = resolveSmartReportQuery(

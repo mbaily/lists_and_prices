@@ -10,7 +10,7 @@ type Selector =
 	| { kind: 'all' | 'descendants' };
 
 type Statement =
-	| { kind: 'selection'; line: number; scope: 'root' | 'folders' | 'all-lists'; folders: Selector[]; lists: Selector; todos: ReportTodoFilter }
+	| { kind: 'selection'; line: number; scope: 'root' | 'folders' | 'all-lists'; folders: Selector[]; subfolderDepth?: number; lists: Selector; todos: ReportTodoFilter }
 	| { kind: 'trip'; line: number; radius?: number };
 
 export type SmartReportQuery = { contents: boolean; statements: Statement[] };
@@ -63,11 +63,11 @@ class QueryLine {
 		return token.text;
 	}
 
-	private number(): number {
+	private number(minimum = 1): number {
 		const token = this.tokens[this.index++];
 		const value = Number(token?.text);
-		if (!token || token.quoted || !/^\d+$/.test(token.text) || !Number.isSafeInteger(value) || value < 1) {
-			throw new Error('Positions and counts must be positive whole numbers.');
+		if (!token || token.quoted || !/^\d+$/.test(token.text) || !Number.isSafeInteger(value) || value < minimum) {
+			throw new Error(minimum === 0 ? 'Depth must be a non-negative whole number.' : 'Positions and counts must be positive whole numbers.');
 		}
 		return value;
 	}
@@ -106,6 +106,12 @@ class QueryLine {
 			return { kind: 'range', first, last };
 		}
 		return { kind: 'name', value: this.takeValue() };
+	}
+
+	subfolderDepth(): number | undefined {
+		if (!this.take('INCLUDE')) return undefined;
+		this.expect('SUBFOLDERS');
+		return this.take('DEPTH') ? this.number(0) : Infinity;
 	}
 
 	todoFilter(): ReportTodoFilter {
@@ -157,8 +163,9 @@ export function parseSmartReportQuery(source: string): SmartReportQuery {
 				} else {
 					if (!root) folders.push(input.selector('FOLDER'));
 					while (input.take('/')) folders.push(input.selector('FOLDER'));
+					const subfolderDepth = input.subfolderDepth();
 					const lists = input.take('|') ? input.selector('LIST') : { kind: 'all' } as const;
-					statements.push({ kind: 'selection', line, scope: root ? 'root' : 'folders', folders, lists, todos: input.todoFilter() });
+					statements.push({ kind: 'selection', line, scope: root ? 'root' : 'folders', folders, subfolderDepth, lists, todos: input.todoFilter() });
 				}
 			}
 			if (!input.done) throw new Error('Unexpected text at the end of the statement.');
@@ -207,17 +214,19 @@ export function resolveSmartReportQuery(query: SmartReportQuery, folders: Folder
 		siblings.push(list);
 		listsByFolder.set(id, siblings);
 	}
-	function descendants(id: string | null): Folder[] {
+	function descendants(id: string | null, maxDepth = Infinity): Folder[] {
+		if (maxDepth === 0) return [];
 		const result: Folder[] = [];
 		const visited = new Set([id]);
-		const stack = [...(children.get(id) ?? [])].reverse();
+		const stack = (children.get(id) ?? []).map(folder => ({ folder, depth: 1 })).reverse();
 		while (stack.length) {
-			const folder = stack.pop()!;
+			const { folder, depth } = stack.pop()!;
 			if (visited.has(folder.id)) continue;
 			visited.add(folder.id);
 			result.push(folder);
+			if (depth >= maxDepth) continue;
 			const subfolders = children.get(folder.id) ?? [];
-			for (let index = subfolders.length - 1; index >= 0; index--) stack.push(subfolders[index]);
+			for (let index = subfolders.length - 1; index >= 0; index--) stack.push({ folder: subfolders[index], depth: depth + 1 });
 		}
 		return result;
 	}
@@ -241,6 +250,15 @@ export function resolveSmartReportQuery(query: SmartReportQuery, folders: Folder
 				}
 				if (!found.size) throw new Error('No folders match this selector.');
 				matches = [...found.values()];
+			}
+			if (statement.subfolderDepth !== undefined) {
+				const expanded = new Map<string | null, Folder | null>();
+				for (const folder of matches) {
+					const id = folder?.id ?? null;
+					expanded.set(id, folder);
+					for (const child of descendants(id, statement.subfolderDepth)) expanded.set(child.id, child);
+				}
+				matches = [...expanded.values()];
 			}
 			const matched = statement.scope === 'all-lists'
 				? select(orderedLists, statement.lists, 'List').map(list => ({ folder: folderById.get(list.folderId) ?? null, lists: [list] }))

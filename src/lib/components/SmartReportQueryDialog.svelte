@@ -61,6 +61,7 @@
 				<li><code>FOLDER "Projects" / LAST FOLDER | FIRST 2 LISTS</code></li>
 				<li><code>FOLDER ID "folder-id" / NTH 2 FOLDER | LISTS 2 TO 4</code></li>
 				<li><code>ROOT / FIRST FOLDER / ALL DESCENDANT FOLDERS</code></li>
+				<li><code>FOLDER "Projects" INCLUDE SUBFOLDERS</code> includes Projects and all its descendants. Add <code>DEPTH 1</code> for direct subfolders only, or <code>DEPTH 2</code> for two levels.</li>
 				<li><code>FOLDERS MATCHING "Log" | LISTS MATCHING "Daily"</code></li>
 				<li><code>ROOT | LIST ID "list-id"</code></li>
 				<li>Add <code>WITH ALL TODOS</code> or <code>WITH COMPLETED TODOS</code> to a selection. The default is open todos.</li>

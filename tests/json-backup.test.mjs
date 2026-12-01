@@ -29,7 +29,7 @@ function fixture(t) {
 	c.doc.getText('note_text_' + note).applyDelta(richText);
 	c.reports.assignToReport(folder, 'Travel');
 	c.reports.setReportContents('Travel', true);
-	c.reports.saveReportQuery('Trip Print', `FOLDER ID ${folder} | FIRST 1 LIST\nTRIP STOPS`, false);
+	c.reports.saveReportQuery('Trip Print', `FOLDER ID ${folder} INCLUDE SUBFOLDERS DEPTH 1 | FIRST 1 LIST\nTRIP STOPS`, false);
 	const sheet = d.createSheet('Older budget', folder);
 	d.setCell(sheet, 0, 0, '00123'); d.setCell(sheet, 1, 0, '=SUM(B1:B3)');
 	d.saveCustomLocation({ id: 'custom-home', name: 'Home', tags: ['home'], latitude: -37.8, longitude: 145, startingPoint: true });

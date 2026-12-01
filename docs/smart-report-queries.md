@@ -23,6 +23,8 @@ Open the saved report and choose **Print**. The HTML snapshot contains the same 
 | `FOLDER "Projects" / FIRST 3 FOLDERS` | Lists in the first three direct subfolders |
 | `FOLDER "Projects" / ALL FOLDERS` | Lists in all direct subfolders |
 | `FOLDER "Projects" / ALL DESCENDANT FOLDERS` | Lists in descendants at every depth |
+| `FOLDER "Projects" INCLUDE SUBFOLDERS` | Projects and its subfolders at every depth |
+| `FOLDER "Projects" INCLUDE SUBFOLDERS DEPTH 2` | Projects, its direct subfolders and their direct subfolders |
 | `FOLDERS MATCHING "Log" \| TOP 3 LISTS` | The first three direct lists in every folder whose name contains Log |
 | `FOLDER "Projects" \| LISTS 2 TO 4` | The second through fourth lists, inclusive |
 | `FOLDER "Projects" \| LAST 2 LISTS` | The last two lists in their usual order |
@@ -36,5 +38,7 @@ Open the saved report and choose **Print**. The HTML snapshot contains the same 
 Keywords and name matches are case-insensitive. Put names in double quotes and escape quotes within a name as `\"`. IDs can also be written without quotes if they contain no spaces or separators. Start a comment line with `#` or `--`. A duplicate exact name is flagged. Use an ID or a more specific path to disambiguate it.
 
 Positions are one-based and follow the saved folder/list order, with archived entries and dividers excluded. A selected list keeps its place in the report even if it has no matching todos. Statements add sections in their written order. Repeated selections of a folder add lists to that folder’s first section, and the first selection of each list determines its todo filter.
+
+Put `INCLUDE SUBFOLDERS` after a folder name, ID or path and before any list selector. `DEPTH 0` includes only the selected folder, `DEPTH 1` adds its direct subfolders, and `DEPTH 2` adds their subfolders too. Omit `DEPTH` to include all levels. Each folder keeps its own section, and a list selector such as `FIRST 3 LISTS` applies separately to each included folder.
 
 Queries show open todos by default. Add `WITH ALL TODOS` or `WITH COMPLETED TODOS` after a folder or list selection to show completed entries. Add `TRIP STOPS` at the point where you want the trip section. It uses the current trip and the default 5 km radius, or the explicitly chosen radius if specified. Valid radii are 1, 2, 5, 10, 25 and 50 km. Errands with no planned stop appear on the **Unassigned** line.
