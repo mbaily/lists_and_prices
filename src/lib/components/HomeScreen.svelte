@@ -1486,7 +1486,10 @@
 			bodyHtml = `<div class="report-layout">
 <nav class="report-contents" aria-label="Table of contents">
 	<details open>
-		<summary><span class="report-contents-show">Show contents</span><span class="report-contents-hide">Hide contents</span></summary>
+		<summary>
+			<span class="report-contents-show">Show contents</span><span class="report-contents-hide">Hide contents</span>
+			<span class="report-contents-rail-icon" aria-hidden="true">›</span>
+		</summary>
 		${contents}
 	</details>
 </nav>

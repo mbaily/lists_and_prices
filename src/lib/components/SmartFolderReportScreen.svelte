@@ -303,6 +303,7 @@
 						<summary>
 							<span class="report-contents-show">Show contents</span>
 							<span class="report-contents-hide">Hide contents</span>
+							<span class="report-contents-rail-icon" aria-hidden="true">›</span>
 						</summary>
 						{#snippet renderContents(entries: ReportContentsEntry[])}
 							<ul>
