@@ -45,7 +45,9 @@
 	import { createSearchMatcher, searchTerms, matchedTermIndexes, groupSearchResults, type SearchMode, type SearchGrouping, type SearchGroup } from '$lib/homeSearch';
 	import { getInsertionOrder } from '$lib/hierarchy';
 	import { DEFAULT_MARK_NAME, setDestinationMark } from '$lib/destinationMarks';
-	import { getSmartFolders, assignToReport, removeFromReport, deleteReport } from '$lib/smartFolders.svelte';
+	import { getSmartFolders, assignToReport, removeFromReport, deleteReport, showReportContents, setReportContents } from '$lib/smartFolders.svelte';
+	import { buildReportContents, reportAnchor, type ReportContentsEntry } from '$lib/reportContents';
+	import reportContentsCss from '$lib/reportContents.css?raw';
 	import { extractTags, splitWithTags } from '$lib/tags';
 	import ListScreen from './ListScreen.svelte';
 	import SpreadsheetScreen from './SpreadsheetScreen.svelte';
@@ -1269,10 +1271,21 @@
 	let checkboxesFolder = $state<Folder | null>(null);
 	let defaultItemsFolder = $state<Folder | null>(null);
 	let sfNewName = $state('');
+	let sfSettingsDialog = $state<HTMLDialogElement>();
+	let sfSettingsName = $state('');
+	let sfShowContents = $state(false);
+	let sfInitialShowContents = false;
 	let showReportsMenu = $state(false);
 
 	function sfReportNames(): string[] {
 		return Object.keys(getSmartFolders()).sort();
+	}
+
+	function openReportSettings(reportName: string) {
+		sfSettingsName = reportName;
+		sfInitialShowContents = showReportContents(reportName);
+		sfShowContents = sfInitialShowContents;
+		sfSettingsDialog?.showModal();
 	}
 
 	function generateReport(reportName: string, mode: 'smart-folder' | 'favourites' = 'smart-folder') {
@@ -1313,9 +1326,9 @@
 		}
 
 		// Build structured data for both HTML and plain-text
-		type ItemEntry = { name: string; date: string; isNote: boolean; children: ItemEntry[] };
+		type ItemEntry = { id: string; name: string; date: string; isNote: boolean; children: ItemEntry[] };
 		type ListBlock = { listName: string; listId: string; items: ItemEntry[] };
-		type FolderBlock = { folderName: string; folderId: string; lists: ListBlock[] };
+		type FolderBlock = { folderName: string; folderId: string; parentId: string | null; lists: ListBlock[] };
 		const folderBlocks: FolderBlock[] = [];
 
 		function buildItemTree(allListItems: Item[], parentId: string | null, folder: Folder | null): ItemEntry[] {
@@ -1328,6 +1341,7 @@
 				)
 				.sort((a, b) => a.order - b.order)
 				.map((i) => ({
+					id: i.id,
 					name: i.name,
 					date: i.createdAt
 						? new Date(i.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit' })
@@ -1357,6 +1371,7 @@
 					)
 					.sort((a, b) => a.order - b.order)
 					.map((i) => ({
+						id: i.id,
 						name: i.name,
 						date: i.createdAt
 							? new Date(i.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit' })
@@ -1368,8 +1383,14 @@
 					blocks.push({ listName: list.name, listId: list.id, items: topItems });
 				}
 			}
-			if (blocks.length > 0) folderBlocks.push({ folderName: folder.name, folderId: folder.id, lists: blocks });
+			if (blocks.length > 0) folderBlocks.push({ folderName: folder.name, folderId: folder.id, parentId: folder.parentId, lists: blocks });
 		}
+
+		const hasContents = mode === 'smart-folder' && folderBlocks.length > 0 && showReportContents(reportName);
+		const resolveItemLabel = (name: string) => splitWithTags(name)
+			.map((p) => (p.type === 'item-ref' || p.type === 'list-ref' || p.type === 'folder-ref' || p.type === 'wiki-ref')
+				? resolveRef(p.type, p.value) : p.value)
+			.join('');
 
 		// Build plain-text version (for "Copy as text" button)
 		const plainLines: string[] = [
@@ -1381,10 +1402,7 @@
 		function addItemLines(lines: string[], items: ItemEntry[], indent: string) {
 			for (const item of items) {
 				const prefix = item.isNote ? '↳ ' : '• ';
-				const resolved = splitWithTags(item.name)
-					.map((p) => (p.type === 'item-ref' || p.type === 'list-ref' || p.type === 'folder-ref' || p.type === 'wiki-ref')
-						? resolveRef(p.type, p.value) : p.value)
-					.join('');
+				const resolved = resolveItemLabel(item.name);
 				lines.push(`${indent}${prefix}${resolved}${item.date ? `  (${item.date})` : ''}`);
 				if (item.children.length > 0) addItemLines(lines, item.children, indent + '  ');
 			}
@@ -1408,10 +1426,22 @@
 		// lines aligned without needing leading spaces.
 		function esc(s: string) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
+		function renderContents(entries: ReportContentsEntry[]): string {
+			const links = entries.map(entry => {
+				const children = entry.children.length > 0 ? renderContents(entry.children) : '';
+				return `<li><a href="#${entry.id}">${esc(entry.label)}</a>${children}</li>`;
+			});
+			return `<ul>${links.join('')}</ul>`;
+		}
+
+		function anchorAttributes(kind: 'folder' | 'list' | 'item', id: string): string {
+			return hasContents ? ` id="${reportAnchor(kind, id)}" tabindex="-1"` : '';
+		}
+
 		let bodyHtml = '';
 
 		function renderItemHtml(item: ItemEntry, depth: number): string {
-			let html = `<div class="item" style="margin-left: ${depth * 2}ch">`;
+			let html = `<div class="item"${depth === 0 ? anchorAttributes('item', item.id) : ''} style="margin-left: ${depth * 2}ch">`;
 			html += item.isNote ? `<span class="note-mark">↳ </span>` : `<span class="bullet">• </span>`;
 			const nameHtml = splitWithTags(item.name)
 				.map((p) => {
@@ -1434,10 +1464,10 @@
 		} else {
 			for (const fb of folderBlocks) {
 				bodyHtml += `<div class="folder-block">`;
-				bodyHtml += `<div class="folder-name">${esc(fb.folderName)}</div>`;
+				bodyHtml += `<div class="folder-name"${anchorAttributes('folder', fb.folderId)}>${esc(fb.folderName)}</div>`;
 				for (const lb of fb.lists) {
 					bodyHtml += `<div class="list-block">`;
-					bodyHtml += `<div class="list-name">${esc(lb.listName)}</div>`;
+					bodyHtml += `<div class="list-name"${anchorAttributes('list', lb.listId)}>${esc(lb.listName)}</div>`;
 					for (const item of lb.items) {
 						bodyHtml += renderItemHtml(item, 0);
 					}
@@ -1445,6 +1475,10 @@
 				}
 				bodyHtml += `</div>`;
 			}
+		}
+		if (hasContents) {
+			const contents = renderContents(buildReportContents(folderBlocks, resolveItemLabel));
+			bodyHtml = `<div class="report-layout"><nav class="report-contents" aria-label="Table of contents"><details open><summary>Contents</summary>${contents}</details></nav><main>${bodyHtml}</main></div>`;
 		}
 
 		const html = `<!DOCTYPE html>
@@ -1472,6 +1506,8 @@
   .copy-btn { position: fixed; bottom: 1.2rem; right: 1.2rem; padding: 0.55rem 1.1rem; background: #cba6f7; color: #000; border: none; border-radius: 8px; cursor: pointer; font-size: 0.85rem; font-weight: 700; font-family: inherit; opacity: 0.9; }
   .copy-btn:hover { opacity: 1; }
   .copy-btn.copied { background: #a6e3a1; }
+  ${hasContents ? `body { max-width: 1200px; }
+  ${reportContentsCss}` : ''}
 </style>
 </head>
 <body>
@@ -2295,6 +2331,7 @@ ${bodyHtml}
 										class:sf-opt-active={assigned}
 										onclick={() => { if (!commitState.isHistorical) { assigned ? removeFromReport(fid, rname) : assignToReport(fid, rname); } }}
 									>{assigned ? '☑' : '☐'} {rname}</button>
+									<button class="sf-settings-btn" onclick={() => openReportSettings(rname)} aria-label={`Settings for ${rname}`} title="Report settings">⚙</button>
 									<button class="sf-del-btn" onclick={() => { if (!commitState.isHistorical) deleteReport(rname); }} aria-label="Delete report">🗑</button>
 								</div>
 							{/each}
@@ -2317,6 +2354,21 @@ ${bodyHtml}
 					<button class="sf-close" onclick={() => sfDialogFolder = null}>Done</button>
 				</div>
 			</div>
+			<dialog class="sf-settings" bind:this={sfSettingsDialog} aria-labelledby="smart-report-settings-title">
+				<form class="sf-dialog" onsubmit={(event) => {
+					event.preventDefault();
+					if (!commitState.isHistorical && sfShowContents !== sfInitialShowContents) setReportContents(sfSettingsName, sfShowContents);
+					sfSettingsDialog?.close();
+				}}>
+					<h2 id="smart-report-settings-title" class="sf-title">Report settings</h2>
+					<div class="sf-folder-name">{sfSettingsName}</div>
+					<label class="sf-settings-option"><input type="checkbox" bind:checked={sfShowContents} /> Show table of contents</label>
+					<div class="sf-settings-actions">
+						<button type="button" class="sf-close" onclick={() => sfSettingsDialog?.close()}>Cancel</button>
+						<button type="submit" class="sf-add-btn">Save</button>
+					</div>
+				</form>
+			</dialog>
 		{/if}
 
 		<!-- Named checkboxes dialog -->
@@ -3279,12 +3331,12 @@ ${bodyHtml}
 		color: var(--text);
 		cursor: pointer;
 	}
-	.sf-del-btn {
+	.sf-del-btn, .sf-settings-btn {
 		background: none;
 		border: none;
 		cursor: pointer;
 		font-size: 1rem;
-		color: #ef4444;
+		color: var(--text);
 		padding: 0.3rem;
 		min-width: 32px;
 		min-height: 36px;
@@ -3293,7 +3345,23 @@ ${bodyHtml}
 		justify-content: center;
 		border-radius: 6px;
 	}
+	.sf-del-btn { color: #ef4444; }
 	.sf-del-btn:hover { background: color-mix(in srgb, #ef4444 12%, transparent); }
+	.sf-settings-btn:hover { background: var(--bg3); }
+	.sf-settings {
+		width: min(320px, calc(100% - 2rem));
+		max-width: none;
+		margin: auto;
+		padding: 0;
+		border: none;
+		border-radius: 16px;
+		background: var(--bg);
+		color: var(--text);
+	}
+	.sf-settings::backdrop { background: rgba(0,0,0,0.5); }
+	.sf-settings-option { display: flex; align-items: center; gap: 0.5rem; }
+	.sf-settings-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.5rem; }
+	.sf-settings-actions .sf-close { margin-top: 0; }
 	.sf-opt.sf-opt-active {
 		border-color: var(--accent);
 		color: var(--accent);

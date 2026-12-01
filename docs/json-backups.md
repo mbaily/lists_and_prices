@@ -9,7 +9,7 @@ version shown at the bottom of Settings.
 | Folders | Hierarchy, colours, order, favourites, archive state, filters, navigation options, named checkbox definitions and default-item templates |
 | Lists | Type, folder, colours, ordering, favourites, archive state, filters, default-note setting and journal mode |
 | Items and notes | Text, rich-text formatting and embeds, hierarchy, price, quantity, named checkbox states, completion, headings, pins, full-screen flag and timestamps |
-| Smart Folders / reports | Folder assignments |
+| Smart Folders / reports | Folder assignments and per-report table of contents settings |
 | Nearby errands | Personal locations and starting-point flags, selected origin, location filtering, hot suburbs, preview limit, recently modified order, checklist progress and paused tags/items |
 | Older spreadsheets | Metadata, stored cell values and formulas; the current app does not provide a spreadsheet editor |
 

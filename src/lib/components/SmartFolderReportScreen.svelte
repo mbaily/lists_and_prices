@@ -14,7 +14,9 @@
 		type Item,
 		type Folder
 	} from '$lib/data';
-	import { getSmartFolders } from '$lib/smartFolders.svelte';
+	import { getSmartFolders, showReportContents } from '$lib/smartFolders.svelte';
+	import { buildReportContents, reportAnchor, type ReportContentsEntry } from '$lib/reportContents';
+	import '$lib/reportContents.css';
 	import { base } from '$app/paths';
 	import { reportNameParts, reportIncludes, reportPlainName, type ReportInclude } from '$lib/reportIncludes';
 	import { calendarLine, type CalendarSection } from '$lib/calendarInclude';
@@ -25,9 +27,9 @@
 
 	let { reportName, mode = 'smart-folder', onBack }: { reportName: string; mode?: 'smart-folder' | 'favourites'; onBack: () => void } = $props();
 
-	type ItemEntry = { name: string; date: string; isNote: boolean; includes: ReportInclude[]; children: ItemEntry[] };
+	type ItemEntry = { id: string; name: string; date: string; isNote: boolean; includes: ReportInclude[]; children: ItemEntry[] };
 	type ListBlock = { listName: string; listId: string; items: ItemEntry[] };
-	type FolderBlock = { folderName: string; folderId: string; lists: ListBlock[] };
+	type FolderBlock = { folderName: string; folderId: string; parentId: string | null; lists: ListBlock[] };
 
 	function formatDate(createdAt: string | null): string {
 		return createdAt
@@ -49,6 +51,7 @@
 			)
 			.sort((a, b) => a.order - b.order)
 			.map((i) => ({
+				id: i.id,
 				name: i.name,
 				date: formatDate(i.createdAt),
 				isNote: i.note,
@@ -96,6 +99,7 @@
 					)
 					.sort((a, b) => a.order - b.order)
 					.map((i) => ({
+						id: i.id,
 						name: i.name,
 						date: formatDate(i.createdAt),
 						isNote: i.note,
@@ -106,7 +110,7 @@
 					blocks.push({ listName: list.name, listId: list.id, items: topItems });
 				}
 			}
-			if (blocks.length > 0) result.push({ folderName: folder.name, folderId: folder.id, lists: blocks });
+			if (blocks.length > 0) result.push({ folderName: folder.name, folderId: folder.id, parentId: folder.parentId, lists: blocks });
 		}
 		return result;
 	});
@@ -194,6 +198,14 @@
 		}
 		return allItemsById.get(id)?.name ?? '…';
 	}
+
+	const contents = $derived(mode === 'smart-folder' && showReportContents(reportName)
+		? buildReportContents(folderBlocks, name => reportNameParts(name).map(part => {
+			if (part.type === 'include') return part.label;
+			if (part.type === 'item-ref' || part.type === 'list-ref' || part.type === 'folder-ref' || part.type === 'wiki-ref') return resolveRefName(part.type, part.value);
+			return part.value;
+		}).join('')) : []);
+	const hasContents = $derived(contents.length > 0);
 
 	let copyStatus = $state<'idle' | 'copied'>('idle');
 	let copyTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -283,42 +295,64 @@
 	{#if billSectionsUsed.length}<BillsInclude bind:this={billsLoader} sections={billSectionsUsed} displaySections={[]} />{/if}
 	{#if calendarSectionsUsed.length}<CalendarInclude bind:this={calendarLoader} sections={calendarSectionsUsed} displaySections={[]} />{/if}
 
-	<div class="rf-body">
-		{#if folderBlocks.length === 0}
-			<p class="rf-empty">(No uncompleted todos found)</p>
-		{:else}
-			{#each folderBlocks as fb}
-				<div class="rf-folder-block">
-					<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-					<div class="rf-folder-name rf-clickable" onclick={() => navigateToFolder(fb.folderId)}>{fb.folderName}</div>
-					{#each fb.lists as lb}
-						<div class="rf-list-block">
-						<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-						<div class="rf-list-name rf-clickable" onclick={() => navigateToList(lb.listId)}>{lb.listName}</div>
-						{#snippet renderItem(item: ItemEntry, depth: number)}
-							<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-							<div class="rf-item rf-clickable" style="margin-left: {depth * 2}ch" onclick={() => navigateToList(lb.listId)}>
-									{#if item.isNote}<span class="rf-note-mark">↳ </span>{:else}<span class="rf-bullet">• </span>{/if}{#each reportNameParts(item.name) as part}{#if part.type === 'include'}<a class="rf-ref-pill" href={part.include.type === 'bills' ? billsUrl : calendarUrl} target="_blank" rel="noopener noreferrer" onclick={(e) => e.stopPropagation()}>{part.label}</a>{:else}{#if part.type === 'url'}<a class="rf-url" href={part.value} target="_blank" rel="noopener noreferrer" onclick={(e) => e.stopPropagation()}>{part.value}</a>{:else if part.type === 'tag'}<span class="rf-tag-pill" onclick={(e) => e.stopPropagation()}>{part.value}</span>{:else if part.type === 'item-ref' || part.type === 'list-ref' || part.type === 'folder-ref' || part.type === 'wiki-ref'}<a class="rf-ref-pill" href={part.type === 'wiki-ref' ? `#wiki:${encodeURI(slugifyWikiPage(part.value))}` : `#l/${encodeURIComponent(lb.listId)}`} onclick={(e) => { e.stopPropagation(); if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; if (part.type !== 'wiki-ref') { e.preventDefault(); navigateToList(lb.listId); } }}>{resolveRefName(part.type, part.value)}</a>{:else}{part.value}{/if}{/if}{/each}{#if item.date}<span class="rf-date"> ({item.date})</span>{/if}
-								</div>
-								{#each itemIncludeLines(item) as block}
-									{#each block.lines as line}
-										<div class="rf-include-line" class:rf-include-muted={line.muted} class:rf-important={line.important} style="margin-left: {(depth + 1) * 2}ch">
-											{#if line.muted}{line.text}{:else}<span class="rf-bullet">- </span><a class="rf-include-link" href={block.include.type === 'bills' ? billsUrl : calendarUrl} target="_blank" rel="noopener noreferrer">{line.text}</a>{#if line.important}<span class="rf-important-badge"> ⚠️ Important</span>{/if}{/if}
+	<div class="rf-scroll">
+		<div class:report-layout={hasContents}>
+			{#if hasContents}
+				<nav class="report-contents" aria-label="Table of contents">
+					<details open>
+						<summary>Contents</summary>
+						{#snippet renderContents(entries: ReportContentsEntry[])}
+							<ul>
+								{#each entries as entry (entry.id)}
+									<li>
+										<a href={'#' + entry.id}>{entry.label}</a>
+										{#if entry.children.length}{@render renderContents(entry.children)}{/if}
+									</li>
+								{/each}
+							</ul>
+						{/snippet}
+						{@render renderContents(contents)}
+					</details>
+				</nav>
+			{/if}
+			<main>
+				{#if folderBlocks.length === 0}
+					<p class="rf-empty">(No uncompleted todos found)</p>
+				{:else}
+					{#each folderBlocks as fb}
+						<div class="rf-folder-block">
+							<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_tabindex -->
+							<div class="rf-folder-name rf-clickable" id={hasContents ? reportAnchor('folder', fb.folderId) : undefined} tabindex={hasContents ? -1 : undefined} onclick={() => navigateToFolder(fb.folderId)}>{fb.folderName}</div>
+							{#each fb.lists as lb}
+								<div class="rf-list-block">
+									<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_tabindex -->
+									<div class="rf-list-name rf-clickable" id={hasContents ? reportAnchor('list', lb.listId) : undefined} tabindex={hasContents ? -1 : undefined} onclick={() => navigateToList(lb.listId)}>{lb.listName}</div>
+									{#snippet renderItem(item: ItemEntry, depth: number)}
+										<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_tabindex -->
+										<div class="rf-item rf-clickable" id={hasContents && depth === 0 ? reportAnchor('item', item.id) : undefined} tabindex={hasContents && depth === 0 ? -1 : undefined} style="margin-left: {depth * 2}ch" onclick={() => navigateToList(lb.listId)}>
+											{#if item.isNote}<span class="rf-note-mark">↳ </span>{:else}<span class="rf-bullet">• </span>{/if}{#each reportNameParts(item.name) as part}{#if part.type === 'include'}<a class="rf-ref-pill" href={part.include.type === 'bills' ? billsUrl : calendarUrl} target="_blank" rel="noopener noreferrer" onclick={(e) => e.stopPropagation()}>{part.label}</a>{:else}{#if part.type === 'url'}<a class="rf-url" href={part.value} target="_blank" rel="noopener noreferrer" onclick={(e) => e.stopPropagation()}>{part.value}</a>{:else if part.type === 'tag'}<span class="rf-tag-pill" onclick={(e) => e.stopPropagation()}>{part.value}</span>{:else if part.type === 'item-ref' || part.type === 'list-ref' || part.type === 'folder-ref' || part.type === 'wiki-ref'}<a class="rf-ref-pill" href={part.type === 'wiki-ref' ? `#wiki:${encodeURI(slugifyWikiPage(part.value))}` : `#l/${encodeURIComponent(lb.listId)}`} onclick={(e) => { e.stopPropagation(); if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; if (part.type !== 'wiki-ref') { e.preventDefault(); navigateToList(lb.listId); } }}>{resolveRefName(part.type, part.value)}</a>{:else}{part.value}{/if}{/if}{/each}{#if item.date}<span class="rf-date"> ({item.date})</span>{/if}
 										</div>
+										{#each itemIncludeLines(item) as block}
+											{#each block.lines as line}
+												<div class="rf-include-line" class:rf-include-muted={line.muted} class:rf-important={line.important} style="margin-left: {(depth + 1) * 2}ch">
+													{#if line.muted}{line.text}{:else}<span class="rf-bullet">- </span><a class="rf-include-link" href={block.include.type === 'bills' ? billsUrl : calendarUrl} target="_blank" rel="noopener noreferrer">{line.text}</a>{#if line.important}<span class="rf-important-badge"> ⚠️ Important</span>{/if}{/if}
+												</div>
+											{/each}
+										{/each}
+										{#each item.children as child}
+											{@render renderItem(child, depth + 1)}
+										{/each}
+									{/snippet}
+									{#each lb.items as item}
+										{@render renderItem(item, 0)}
 									{/each}
-								{/each}
-								{#each item.children as child}
-									{@render renderItem(child, depth + 1)}
-								{/each}
-							{/snippet}
-							{#each lb.items as item}
-								{@render renderItem(item, 0)}
+								</div>
 							{/each}
 						</div>
 					{/each}
-				</div>
-			{/each}
-		{/if}
+				{/if}
+			</main>
+		</div>
 	</div>
 </div>
 
@@ -373,11 +407,12 @@
 	}
 	.rf-copy.copied { background: #a6e3a1; }
 
-	.rf-body {
+	.rf-scroll {
 		flex: 1;
 		overflow-y: auto;
 		padding: 1.5rem 2rem 4rem;
 		line-height: 1.6;
+		--report-contents-offset: 5rem;
 	}
 	.rf-folder-block {
 		margin-bottom: 1.5rem;

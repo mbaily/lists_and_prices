@@ -28,6 +28,7 @@ function fixture(t) {
 	];
 	c.doc.getText('note_text_' + note).applyDelta(richText);
 	c.reports.assignToReport(folder, 'Travel');
+	c.reports.setReportContents('Travel', true);
 	const sheet = d.createSheet('Older budget', folder);
 	d.setCell(sheet, 0, 0, '00123'); d.setCell(sheet, 1, 0, '=SUM(B1:B3)');
 	d.saveCustomLocation({ id: 'custom-home', name: 'Home', tags: ['home'], latitude: -37.8, longitude: 145, startingPoint: true });
@@ -49,6 +50,7 @@ for (const mode of ['merge', 'replace']) {
 		assert.deepEqual(backup.items.find(item => item.id === f.note).richText, f.richText);
 		assert.deepEqual(backup.sheets[0].cells, { '0,0': '00123', '1,0': '=SUM(B1:B3)' });
 		target.data.importBackup(backup, 'replace');
+		assert.equal(target.reports.showReportContents('Travel'), true);
 		assert.deepEqual(withoutDate(target.data.exportBackup()), withoutDate(backup), 'All current feature sections must survive JSON and a fresh client');
 		target.doc.getText('note_text_' + f.note).format(0, 4, { bold: null, italic: true });
 		target.data.setCell(f.sheet, 2, 2, 'Later cell');
@@ -67,10 +69,12 @@ for (const mode of ['merge', 'replace']) {
 	test(`${mode}: a version 1 file restores plain notes and handles missing spreadsheet cells safely`, t => {
 		const f = fixture(t), old = clone(f.d.exportBackup());
 		old.version = 1;
+		delete old.smartReportTableOfContents;
 		for (const item of old.items) delete item.richText;
 		for (const sheet of old.sheets) delete sheet.cells;
 		f.d.setCell(f.sheet, 3, 3, 'Keep on legacy merge');
 		f.d.importBackup(f.d.parseBackup('\uFEFF' + JSON.stringify(old)), mode);
+		assert.equal(f.c.reports.showReportContents('Travel'), mode === 'merge');
 		assert.deepEqual(f.c.doc.getText('note_text_' + f.note).toDelta(), [{ insert: 'Bold link' }]);
 		assert.deepEqual(f.d.readCells(f.sheet), mode === 'merge' ? { '0,0': '00123', '1,0': '=SUM(B1:B3)', '3,3': 'Keep on legacy merge' } : {});
 	});
@@ -84,6 +88,7 @@ test('invalid late records and optional sections reject before any replace or me
 		value => { value.sheets = null; },
 		value => { value.customLocations = null; },
 		value => { value.smartFolders = null; },
+		value => { value.smartReportTableOfContents.Travel = 'true'; },
 		value => { value.items[1].listId = 42; },
 		value => { delete value.items[1].listId; },
 		value => { value.items[1].checked = 'false'; },

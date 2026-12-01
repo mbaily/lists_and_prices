@@ -12,7 +12,7 @@ import { planItemMove, planListEntryMove, type ItemMoveDestination } from './ite
 import { listFolderDescendants } from './listFolders';
 import { readItemName, getItemText, hasItemText, initializeItemText, replaceItemText, readItemRichText, replaceItemRichText, type RichTextOperation } from './noteText';
 import { validateRecords, orderParentFirst, isRecord, MAX_BACKUP_BYTES } from './jsonImport';
-import { readReportAssignments, restoreReportAssignments } from './reportAssignments';
+import { readReportAssignments, reportTablesOfContents, restoreReportAssignments } from './reportAssignments';
 import { validateLocations, normalizeLocationTag, type RetailLocation } from './retailLocations';
 import { isStartingLocation, type StartingLocation } from './startingLocation';
 import { defaultHotSuburbIds, isHotSuburbIds } from './hotSuburbs';
@@ -1748,6 +1748,7 @@ export interface BackupFile {
 	items: BackupItem[];
 	sheets?: BackupSheet[];
 	smartFolders?: Record<string, string[]>;
+	smartReportTableOfContents?: Record<string, boolean>;
 	favouriteFolders?: FavouriteFolder[];
 	listFolders?: ListFolder[];
 	customLocations?: RetailLocation[];
@@ -1770,6 +1771,7 @@ export interface BackupFile {
 export function exportBackup(): BackupFile {
 	const doc = getDoc();
 	const favouriteFolders = readFavouriteFolders();
+	const reportContents = reportTablesOfContents(doc);
 	const listFolders = readListFolders().map(({ createdAt, updatedAt, ...folder }) => ({
 		...folder, ...(createdAt ? { createdAt } : {}), ...(updatedAt ? { updatedAt } : {})
 	})) as ListFolder[];
@@ -1786,7 +1788,8 @@ export function exportBackup(): BackupFile {
 			return richText === undefined ? item : { ...item, richText };
 		}),
 		sheets: readSheets().map(sheet => ({ ...sheet, cells: readCells(sheet.id) })),
-		smartFolders: readReportAssignments(getDoc()),
+		smartFolders: readReportAssignments(doc),
+		...(reportContents.size > 0 ? { smartReportTableOfContents: Object.fromEntries(reportContents) } : {}),
 		...(favouriteFolders.length > 0 ? { favouriteFolders } : {}),
 		...(listFolders.length > 0 ? { listFolders } : {}),
 		customLocations: readCustomLocations(),
@@ -1812,7 +1815,7 @@ export function exportBackup(): BackupFile {
 export function validateBackup(value: unknown): asserts value is BackupFile {
 	if (!isRecord(value)) throw new Error('Invalid backup: expected a JSON object.');
 	if (value.version !== 1 && value.version !== 2) throw new Error(`Unsupported backup version: ${String(value.version)}. Update the app if this file came from a newer release.`);
-	const fields = new Set(['version', 'exported', 'folders', 'lists', 'items', 'sheets', 'smartFolders', 'favouriteFolders', 'listFolders', 'customLocations', 'locationOptionalTags', 'startingLocation', 'nearbyLocationFilterEnabled', 'hotSuburbIds', 'nearbyPreviewLimit', 'nearbyRecentlyModifiedFirst', 'nearbyChecklist', 'pausedErrandTags', 'pausedErrandItemIds', 'nearbyDay', 'errandPlaces', 'errandPlaceHistory', 'savedSearches']);
+	const fields = new Set(['version', 'exported', 'folders', 'lists', 'items', 'sheets', 'smartFolders', 'smartReportTableOfContents', 'favouriteFolders', 'listFolders', 'customLocations', 'locationOptionalTags', 'startingLocation', 'nearbyLocationFilterEnabled', 'hotSuburbIds', 'nearbyPreviewLimit', 'nearbyRecentlyModifiedFirst', 'nearbyChecklist', 'pausedErrandTags', 'pausedErrandItemIds', 'nearbyDay', 'errandPlaces', 'errandPlaceHistory', 'savedSearches']);
 	for (const key of Object.keys(value)) if (!fields.has(key)) throw new Error(`Unrecognized backup section: ${key}. This backup may require a newer app.`);
 	if (value.exported !== undefined && (typeof value.exported !== 'string' || !Number.isFinite(Date.parse(value.exported)))) throw new Error('Invalid backup export date.');
 	const backup = value as unknown as BackupFile;
@@ -1843,6 +1846,8 @@ export function validateBackup(value: unknown): asserts value is BackupFile {
 	for (const ids of Object.values(backup.smartFolders ?? {})) {
 		if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) throw new Error('Invalid report assignments.');
 	}
+	if (backup.smartReportTableOfContents !== undefined && (!isRecord(backup.smartReportTableOfContents) ||
+		Object.values(backup.smartReportTableOfContents).some(show => typeof show !== 'boolean'))) throw new Error('Invalid report table of contents settings.');
 	const items = new Map(backup.items.map(item => [item.id, item]));
 	const folders = new Map(listFolders.map(folder => [folder.id, folder]));
 	for (const item of backup.items) {
@@ -1941,6 +1946,9 @@ export function importBackup(backup: BackupFile, mode: 'replace' | 'merge'): voi
 			for (const [key, value] of Object.entries(sheet.cells)) cells.set(key, value);
 		}
 		restoreReportAssignments(doc, backup.smartFolders ?? {}, mode === 'replace');
+		const reportContents = reportTablesOfContents(doc);
+		if (mode === 'replace') reportContents.clear();
+		for (const [name, show] of Object.entries(backup.smartReportTableOfContents ?? {})) reportContents.set(name, show);
 		const locations = doc.getMap<RetailLocation>('custom-locations');
 		if (mode === 'replace') locations.clear();
 		for (const location of backup.customLocations ?? []) locations.set(location.id, { ...location, tags: [...location.tags] });

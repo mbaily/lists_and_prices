@@ -1,10 +1,11 @@
 // @ts-nocheck -- Evaluate compiler output with a test-only module loader.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import ts from 'typescript';
 import { compile } from 'svelte/compiler';
-import { transpile } from './app.mjs';
+import { root, transpile } from './app.mjs';
 
 const require = createRequire(import.meta.url);
 // Match createApp/evaluated modules: under `node --import tsx`, mixing ESM
@@ -77,6 +78,9 @@ export function evaluateComponentModule(code, app, generate = 'client') {
 		imports.push(specifier);
 		if (specifier === 'svelte') return generate === 'client' ? svelteClient : require('svelte');
 		if (specifier.startsWith('svelte/')) return require(specifier);
+		if (specifier.startsWith('$lib/') && specifier.endsWith('.css?raw')) {
+			return { default: readFileSync(path.join(root, 'src/lib', specifier.slice('$lib/'.length, -'?raw'.length)), 'utf8') };
+		}
 		if (specifier.startsWith('$lib/')) {
 			assert.ok(app, `An isolated app is required for ${specifier}`);
 			return app.load(path.join('src/lib', specifier.slice('$lib/'.length)) + '.ts');

@@ -2,6 +2,11 @@ import type * as Y from 'yjs';
 
 export type ReportAssignments = Record<string, string[]>;
 export const REPORT_MEMBERSHIPS = 'smart-folder-memberships';
+const REPORT_TABLES_OF_CONTENTS = 'smart-report-table-of-contents';
+
+export function reportTablesOfContents(doc: Y.Doc): Y.Map<boolean> {
+	return doc.getMap<boolean>(REPORT_TABLES_OF_CONTENTS);
+}
 
 /** A flat key per (report, folder) avoids both whole-array overwrites and
  * concurrent creation of competing nested maps. False values are tombstones. */

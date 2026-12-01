@@ -252,6 +252,7 @@ export const helpTopics: HelpTopic[] = [
 					'Open the ⋮ menu beside a folder and select 📋 Smart Folder.',
 					'Enter a name under New report name and choose Add. This creates the report and assigns the current folder to it.',
 					'For another folder, open the same dialog and tick the existing report under Assign to report. Repeat for each folder you want to include.',
+					'Use the gear beside a report under Assign to report to turn on Show table of contents. The setting applies to the live report and new HTML snapshots. Select a folder, list, or top-level item in Contents to jump to it in that report.',
 					'Untick a report to remove just the current folder from it. The delete-report control removes the report group’s assignments; it does not delete the folders or tasks.',
 					'Choose Done, then open 📋 Smart Folder Reports in the home header to find your report by name.'
 				]
@@ -430,7 +431,7 @@ export const helpTopics: HelpTopic[] = [
 				title: 'Download a separate backup',
 				paragraphs: [
 					'Open Settings → Backup & Restore and choose Download backup. Save the JSON file somewhere you can find later. Its filename includes the download date. A downloaded file gives you a separate copy outside the browser’s working cache.',
-					'Backups include folders and their named checkboxes and default items; lists and their journal and default-note settings; folders inside lists; formatted item text and attributes; favourite status and ordering; Smart Folder assignments; saved searches; personal locations; your starting point; hot suburbs; and saved errand state. Browser settings, destination marks and the Version History collection are separate and are not included.',
+					'Backups include folders and their named checkboxes and default items; lists and their journal and default-note settings; folders inside lists; formatted item text and attributes; favourite status and ordering; Smart Folder assignments and contents settings; saved searches; personal locations; your starting point; hot suburbs; and saved errand state. Browser settings, destination marks and the Version History collection are separate and are not included.',
 					'New backups also preserve any stored spreadsheet cell values and formulas, although the app’s spreadsheet screen directs you to an external spreadsheet application. The bundled public location catalogue is part of the app itself and is not duplicated into your backup. A backup made while viewing history contains that historical view, rather than current live data.'
 				]
 			},

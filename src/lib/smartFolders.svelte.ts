@@ -10,7 +10,7 @@
  * tick so it stays live.
  */
 import { getDoc, getMutableDoc, docState } from './yjsStore.svelte';
-import { readReportAssignments, setReportMembership } from './reportAssignments';
+import { readReportAssignments, reportTablesOfContents, setReportMembership } from './reportAssignments';
 
 function readAll(): Record<string, string[]> {
 	try {
@@ -29,6 +29,16 @@ const _smartFolders: SmartFolderMap = $derived.by(() => {
 });
 export function getSmartFolders(): SmartFolderMap { return _smartFolders; }
 
+export function showReportContents(reportName: string): boolean {
+	void docState.version;
+	return reportTablesOfContents(getDoc()).get(reportName) === true;
+}
+
+export function setReportContents(reportName: string, show: boolean): void {
+	const doc = getMutableDoc();
+	if (Object.hasOwn(readReportAssignments(doc), reportName)) reportTablesOfContents(doc).set(reportName, show);
+}
+
 export function assignToReport(folderId: string, reportName: string) {
 	const doc = getMutableDoc();
 	doc.transact(() => setReportMembership(doc, reportName, folderId, true));
@@ -44,6 +54,7 @@ export function deleteReport(reportName: string) {
 	doc.transact(() => {
 		for (const id of readReportAssignments(doc)[reportName] ?? []) setReportMembership(doc, reportName, id, false);
 		doc.getMap('smart-folders').delete(reportName);
+		reportTablesOfContents(doc).delete(reportName);
 	});
 }
 
