@@ -27,11 +27,26 @@
 	overflow-wrap: anywhere;
 }
 
+.report-folder-entry { position: relative; }
+.report-folder-entry > a { margin-inline-start: 1.75rem; }
+.report-folder-entry > details > summary {
+	position: absolute;
+	top: 0;
+	inset-inline-start: 0;
+	inline-size: 1.5rem;
+	padding-block: 0.2rem;
+	text-align: center;
+	list-style: none;
+}
+.report-folder-entry > details > summary::-webkit-details-marker { display: none; }
+.report-folder-entry > details > summary::before { content: '▸'; }
+.report-folder-entry > details[open] > summary::before { content: '▾'; }
+
 .report-layout [id^="report-"] { scroll-margin-top: 0.75rem; }
 .report-layout :target { outline: 1px solid #cba6f7; outline-offset: 2px; }
 
 @media (width < 48rem) {
-	.report-contents details > ul {
+	.report-contents > details > ul {
 		max-height: 45dvh;
 		overflow: auto;
 	}

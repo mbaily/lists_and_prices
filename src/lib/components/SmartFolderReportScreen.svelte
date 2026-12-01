@@ -304,9 +304,16 @@
 						{#snippet renderContents(entries: ReportContentsEntry[])}
 							<ul>
 								{#each entries as entry (entry.id)}
-									<li>
+									<li class:report-folder-entry={entry.kind === 'folder' && entry.children.length > 0}>
 										<a href={'#' + entry.id}>{entry.label}</a>
-										{#if entry.children.length}{@render renderContents(entry.children)}{/if}
+										{#if entry.kind === 'folder' && entry.children.length > 0}
+											<details>
+												<summary aria-label={'Toggle ' + entry.label}></summary>
+												{@render renderContents(entry.children)}
+											</details>
+										{:else if entry.children.length > 0}
+											{@render renderContents(entry.children)}
+										{/if}
 									</li>
 								{/each}
 							</ul>

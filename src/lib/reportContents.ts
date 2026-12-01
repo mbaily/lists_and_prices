@@ -1,4 +1,5 @@
 export type ReportContentsEntry = {
+	kind: 'folder' | 'list' | 'item';
 	id: string;
 	label: string;
 	children: ReportContentsEntry[];
@@ -18,13 +19,16 @@ export function reportAnchor(kind: 'folder' | 'list' | 'item', id: string): stri
 
 /** Index the sections already rendered by the report, in sibling order. */
 export function buildReportContents(folders: ReportFolderSection[], itemLabel: (name: string) => string): ReportContentsEntry[] {
-	const entries = new Map(folders.map(folder => [folder.folderId, {
+	const entries = new Map<string, ReportContentsEntry>(folders.map(folder => [folder.folderId, {
+		kind: 'folder',
 		id: reportAnchor('folder', folder.folderId),
 		label: folder.folderName,
 		children: folder.lists.map((list): ReportContentsEntry => ({
+			kind: 'list',
 			id: reportAnchor('list', list.listId),
 			label: list.listName,
 			children: list.items.map(item => ({
+				kind: 'item',
 				id: reportAnchor('item', item.id),
 				label: itemLabel(item.name).trim() || 'Untitled item',
 				children: []

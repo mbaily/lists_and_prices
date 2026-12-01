@@ -1428,8 +1428,13 @@
 
 		function renderContents(entries: ReportContentsEntry[]): string {
 			const links = entries.map(entry => {
+				const link = `<a href="#${entry.id}">${esc(entry.label)}</a>`;
 				const children = entry.children.length > 0 ? renderContents(entry.children) : '';
-				return `<li><a href="#${entry.id}">${esc(entry.label)}</a>${children}</li>`;
+				if (entry.kind === 'folder' && children) {
+					const label = esc(entry.label).replace(/"/g, '&quot;');
+					return `<li class="report-folder-entry">${link}<details><summary aria-label="Toggle ${label}"></summary>${children}</details></li>`;
+				}
+				return `<li>${link}${children}</li>`;
 			});
 			return `<ul>${links.join('')}</ul>`;
 		}

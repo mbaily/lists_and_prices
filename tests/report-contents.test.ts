@@ -12,8 +12,10 @@ test('report contents nest visible subfolders and index root items under their l
 		{ folderId: 'orphan', folderName: 'Personal', parentId: 'outside-report', lists: [] }
 	], name => name);
 	assert.deepEqual(contents.map(entry => entry.label), ['Projects', 'Personal']);
+	assert.deepEqual(contents.map(entry => entry.kind), ['folder', 'folder']);
 	assert.deepEqual(contents[0].children.map(entry => entry.id), ['report-list-shared', 'report-folder-child-a', 'report-folder-child-b']);
-	assert.deepEqual(contents[0].children[0].children, [{ id: 'report-item-shared', label: 'Review plans', children: [] }]);
+	assert.deepEqual(contents[0].children.map(entry => entry.kind), ['list', 'folder', 'folder']);
+	assert.deepEqual(contents[0].children[0].children, [{ kind: 'item', id: 'report-item-shared', label: 'Review plans', children: [] }]);
 });
 
 test('report anchor IDs distinguish entry types and are safe for HTML attributes and fragments', () => {
