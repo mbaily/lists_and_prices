@@ -25,7 +25,8 @@
 	import smartReportCss from '$lib/smartReport.css?raw';
 	import reportContentsCss from '$lib/reportContents.css?raw';
 	import tripStopsReportCss from '$lib/tripStopsReport.css?raw';
-	import { parseSmartReportQuery, reportListFolders, resolveSmartReportQuery, type QueryReportSection, type ReportTodoFilter } from '$lib/smartReportQuery';
+	import { buildListReportEntries, parseSmartReportQuery, resolveSmartReportQuery, type ListReportNode, type QueryReportSection, type ReportTodoFilter } from '$lib/smartReportQuery';
+	import { compareOrder } from '$lib/hierarchy';
 	import { DEFAULT_TRIP_STOP_RADIUS } from '$lib/tripStopRadius';
 	import { TRIP_STOPS_REPORT_TITLE } from '$lib/tripStopsReport';
 	import NearbyErrandsScreen from './NearbyErrandsScreen.svelte';
@@ -41,8 +42,8 @@
 	let { reportName, mode = 'smart-folder', onBack }: { reportName: string; mode?: 'smart-folder' | 'favourites'; onBack: () => void } = $props();
 
 	type ItemEntry = { id: string; name: string; date: string; isNote: boolean; done: boolean; includes: ReportInclude[]; children: ItemEntry[] };
-	type ListFolderBlock = { folderName: string; folderId: string; parentId: string | null; depth: number; items: ItemEntry[] };
-	type ListBlock = { listName: string; listId: string; items: ItemEntry[]; folders: ListFolderBlock[] };
+	type ListContentEntry = ListReportNode<ItemEntry>;
+	type ListBlock = { listName: string; listId: string; entries: ListContentEntry[] };
 	type FolderBlock = { folderName: string; folderId: string; parentId: string | null; lists: ListBlock[] };
 
 	function formatDate(createdAt: string | null): string {
@@ -69,31 +70,40 @@
 			children.set(folderId, container);
 		}
 		for (const container of children.values()) {
-			for (const siblings of container.values()) siblings.sort((a, b) => a.order - b.order);
+			for (const siblings of container.values()) siblings.sort(compareOrder);
 		}
-		function build(folderId: string | null, parentId: string | null, atRoot: boolean): ItemEntry[] {
-			return (children.get(folderId)?.get(parentId) ?? []).flatMap(item => {
-				const includes = reportIncludes(item.name);
-				const done = isItemDone(item, folder);
-				if (filter === 'open' && done && (atRoot || !item.note)) return [];
-				if (filter === 'completed' && !done && !item.note) return build(folderId, item.id, atRoot);
-				if (atRoot && item.note && !includes.length) return [];
-				return [{
-					id: item.id,
-					name: item.name,
-					date: formatDate(item.createdAt),
-					isNote: item.note,
-					done,
-					includes,
-					children: build(folderId, item.id, false)
-				}];
-			});
+		function buildItem(folderId: string | null, item: Item, atRoot: boolean): ItemEntry[] {
+			const includes = reportIncludes(item.name);
+			const done = isItemDone(item, folder);
+			if (filter === 'open' && done && (atRoot || !item.note)) return [];
+			if (filter === 'completed' && !done && !item.note) return buildChildren(folderId, item.id, atRoot);
+			if (atRoot && item.note && !includes.length) return [];
+			return [{
+				id: item.id,
+				name: item.name,
+				date: formatDate(item.createdAt),
+				isNote: item.note,
+				done,
+				includes,
+				children: buildChildren(folderId, item.id, false)
+			}];
+		}
+		function buildChildren(folderId: string | null, parentId: string | null, atRoot: boolean): ItemEntry[] {
+			return (children.get(folderId)?.get(parentId) ?? []).flatMap(item => buildItem(folderId, item, atRoot));
 		}
 		return {
-			listId: list.id, listName: list.name, items: build(null, null, true),
-			folders: reportListFolders(listFolders, list.id, listFolderDepth).map(({ folder, depth }) => ({
-				folderId: folder.id, folderName: folder.name, parentId: folder.parentId, depth, items: build(folder.id, null, true)
-			}))
+			listId: list.id,
+			listName: list.name,
+			entries: buildListReportEntries(
+				folderId => (children.get(folderId)?.get(null) ?? []).map(item => ({
+					id: item.id,
+					order: item.order,
+					entries: buildItem(folderId, item, true)
+				})),
+				listFolders,
+				list.id,
+				listFolderDepth
+			)
 		};
 	}
 
@@ -143,7 +153,7 @@
 				.filter(list => mode !== 'favourites' || list.favourite || folder.favourite)
 				.sort((a, b) => a.order - b.order)
 				.map(list => buildListBlock(list, items, folder, 'open'))
-				.filter(block => block.items.length > 0);
+				.filter(block => block.entries.length > 0);
 			return blocks.length ? [{ folderName: folder.name, folderId: folder.id, parentId: folder.parentId, lists: blocks }] : [];
 		});
 	});
@@ -170,11 +180,14 @@
 				visit(entry.children);
 			}
 		};
-		for (const fb of folderBlocks) {
-			for (const lb of fb.lists) {
-				visit(lb.items);
-				for (const folder of lb.folders) visit(folder.items);
+		const visitListEntries = (entries: ListContentEntry[]) => {
+			for (const entry of entries) {
+				if (entry.kind === 'item') visit([entry.item]);
+				else visitListEntries(entry.entries);
 			}
+		};
+		for (const fb of folderBlocks) {
+			for (const lb of fb.lists) visitListEntries(lb.entries);
 		}
 		return { bills: [...bills].sort(), calendar: [...calendar].sort() };
 	}
@@ -324,7 +337,7 @@
 				lines.push(fb.folderName);
 				for (const lb of fb.lists) {
 					lines.push(`  ${lb.listName}`);
-					addItemLines(lines, lb.items, '    ');
+					addItemLines(lines, lb.entries.flatMap(entry => entry.kind === 'item' ? [entry.item] : []), '    ');
 				}
 				lines.push('');
 			}
@@ -468,22 +481,23 @@
 												{@render renderItem(child, depth + 1, listFolderId)}
 											{/each}
 										{/snippet}
-										{#each lb.items as item}
-											{@render renderItem(item, 0)}
-										{/each}
-										{#each lb.folders as lf (lf.folderId)}
-											{@const hasChildFolders = lb.folders.some(other => other.parentId === lf.folderId)}
-											<section class="rf-list-folder-block" style="margin-inline-start: {lf.depth * 2}ch">
-												<a class="rf-list-folder-name" id={hasContents ? reportAnchor('list-folder', lf.folderId) : undefined}
-													href={appUrl(`/#l/${encodeURIComponent(lb.listId)}/${encodeURIComponent(lf.folderId)}`)}
-													target="_blank" rel="noopener noreferrer">{lf.folderName}</a>
-												{#each lf.items as item}
-													{@render renderItem(item, 0, lf.folderId)}
-												{/each}
-												{#if queryResult && lf.items.length === 0 && !hasChildFolders}<p class="rf-empty">No matching todos.</p>{/if}
-											</section>
-										{/each}
-										{#if queryResult && lb.items.length === 0 && lb.folders.length === 0}<p class="rf-empty">No matching todos.</p>{/if}
+										{#snippet renderListEntries(entries: ListContentEntry[], listFolderId: string | null = null)}
+											{#each entries as entry (entry.kind === 'item' ? `i:${entry.item.id}` : `f:${entry.folderId}`)}
+												{#if entry.kind === 'item'}
+													{@render renderItem(entry.item, 0, listFolderId)}
+												{:else}
+													<section class="rf-list-folder-block">
+														<a class="rf-list-folder-name" id={hasContents ? reportAnchor('list-folder', entry.folderId) : undefined}
+															href={appUrl(`/#l/${encodeURIComponent(lb.listId)}/${encodeURIComponent(entry.folderId)}`)}
+															target="_blank" rel="noopener noreferrer">{entry.folderName}</a>
+														{@render renderListEntries(entry.entries, entry.folderId)}
+														{#if queryResult && entry.entries.length === 0}<p class="rf-empty">No matching todos.</p>{/if}
+													</section>
+												{/if}
+											{/each}
+										{/snippet}
+										{@render renderListEntries(lb.entries)}
+										{#if queryResult && lb.entries.length === 0}<p class="rf-empty">No matching todos.</p>{/if}
 									</div>
 								{/each}
 								{#if queryResult && fb.lists.length === 0}<p class="rf-empty">No lists in this folder.</p>{/if}

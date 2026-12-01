@@ -79,6 +79,8 @@
 }
 .rf-list-folder-block {
 	margin-top: 0.45rem;
+	margin-bottom: 0.45rem;
+	margin-inline-start: 2ch;
 }
 .rf-list-folder-name {
 	display: inline-block;

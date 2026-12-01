@@ -57,3 +57,37 @@ test('report contents index nested list folders under their owning list', () => 
 		{ kind: 'item', id: 'report-item-deep-item', label: 'Archive item', children: [] }
 	]);
 });
+
+test('report contents preserve interleaved order of items and list folders', () => {
+	const contents = buildReportContents([
+		{
+			folderId: 'daily', folderName: 'Daily', parentId: null, lists: [
+				{
+					listId: 'log', listName: 'Today',
+					entries: [
+						{ kind: 'item', item: { id: 'first', name: 'First task' } },
+						{
+							kind: 'folder', folderId: 'older', folderName: 'Older Stuff', entries: [
+								{ kind: 'item', item: { id: 'old-1', name: 'Old 1' } },
+								{ kind: 'folder', folderId: 'y2025', folderName: '2025', entries: [{ kind: 'item', item: { id: 'deep', name: 'Deep' } }] },
+								{ kind: 'item', item: { id: 'old-2', name: 'Old 2' } }
+							]
+						},
+						{ kind: 'item', item: { id: 'last', name: 'Last task' } }
+					]
+				}
+			]
+		}
+	], name => name);
+	const listEntry = contents[0].children[0];
+	assert.deepEqual(listEntry.children.map(entry => [entry.kind, entry.label]), [
+		['item', 'First task'],
+		['folder', 'Older Stuff'],
+		['item', 'Last task']
+	]);
+	assert.deepEqual(listEntry.children[1].children.map(entry => [entry.kind, entry.label]), [
+		['item', 'Old 1'],
+		['folder', '2025'],
+		['item', 'Old 2']
+	]);
+});

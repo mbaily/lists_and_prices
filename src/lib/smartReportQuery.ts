@@ -1,4 +1,5 @@
 import type { Folder, ListFolder, ListMeta } from './data';
+import { compareOrder } from './hierarchy';
 import { TRIP_STOP_RADII } from './tripStopRadius';
 
 export type ReportTodoFilter = 'open' | 'completed' | 'all';
@@ -270,16 +271,69 @@ function walkSubfolders<T extends { id: string }>(children: Map<string | null, T
 	return result;
 }
 
+export type ListReportNode<T> =
+	| { kind: 'item'; item: T }
+	| { kind: 'folder'; folderId: string; folderName: string; entries: ListReportNode<T>[] };
+
 export function reportListFolders(folders: ListFolder[], listId: string, maxDepth: number | undefined) {
 	if (!maxDepth) return [];
 	const children = new Map<string | null, ListFolder[]>();
-	for (const folder of folders.filter(folder => folder.listId === listId).sort((a, b) => a.order - b.order)) {
+	for (const folder of folders.filter(folder => folder.listId === listId).sort(compareOrder)) {
 		const parentId = folder.parentId ?? null;
 		const siblings = children.get(parentId) ?? [];
 		siblings.push(folder);
 		children.set(parentId, siblings);
 	}
 	return walkSubfolders(children, null, maxDepth);
+}
+
+/** Interleave root items and included list folders by their shared saved order at each depth. */
+export function buildListReportEntries<T>(
+	itemsForFolder: (folderId: string | null) => { id: string; order: number; entries: T[] }[],
+	listFolders: ListFolder[],
+	listId: string,
+	maxDepth: number | undefined
+): ListReportNode<T>[] {
+	const limit = maxDepth ?? 0;
+	const childFolders = new Map<string | null, ListFolder[]>();
+	if (limit > 0) {
+		for (const folder of listFolders) {
+			if (folder.listId !== listId) continue;
+			const parentId = folder.parentId ?? null;
+			const siblings = childFolders.get(parentId) ?? [];
+			siblings.push(folder);
+			childFolders.set(parentId, siblings);
+		}
+	}
+	const visited = new Set<string | null>([null]);
+	function build(folderId: string | null, depth: number): ListReportNode<T>[] {
+		const folders = depth < limit ? (childFolders.get(folderId) ?? []).filter(folder => !visited.has(folder.id)) : [];
+		const rows: (
+			| { kind: 'item'; id: string; order: number; entries: T[] }
+			| { kind: 'folder'; id: string; order: number; folder: ListFolder }
+		)[] = [
+			...itemsForFolder(folderId).map(row => ({ kind: 'item' as const, ...row })),
+			...folders.map(folder => ({ kind: 'folder' as const, id: folder.id, order: folder.order, folder }))
+		];
+		rows.sort(compareOrder);
+		const result: ListReportNode<T>[] = [];
+		for (const row of rows) {
+			if (row.kind === 'item') {
+				for (const item of row.entries) result.push({ kind: 'item', item });
+			} else {
+				if (visited.has(row.folder.id)) continue;
+				visited.add(row.folder.id);
+				result.push({
+					kind: 'folder',
+					folderId: row.folder.id,
+					folderName: row.folder.name,
+					entries: build(row.folder.id, depth + 1)
+				});
+			}
+		}
+		return result;
+	}
+	return build(null, 0);
 }
 
 /** Folders and lists arrive with archived entries and dividers removed. */

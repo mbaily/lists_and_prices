@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Folder, ListFolder, ListMeta } from '../src/lib/data';
-import { parseSmartReportQuery, reportListFolders, resolveSmartReportQuery, REPORT_QUERY_EXAMPLE } from '../src/lib/smartReportQuery';
+import { buildListReportEntries, parseSmartReportQuery, reportListFolders, resolveSmartReportQuery, REPORT_QUERY_EXAMPLE } from '../src/lib/smartReportQuery';
 
 function folder(id: string, name: string, order: number, parentId: string | null = null): Folder {
 	return { id, name, order, parentId } as Folder;
@@ -127,6 +127,53 @@ test('workspace folder depth and list folder depth are controlled independently'
 	assert.deepEqual(merged.messages, []);
 	assert.equal(merged.sections[0].kind, 'folder');
 	assert.equal(merged.sections[0].lists[0].listFolderDepth, 3);
+});
+
+test('list folders are interleaved with items by shared order at each depth', () => {
+	const listFolders = [
+		listFolder('older', 'today', 'Older Stuff', 1, null),
+		listFolder('top-folder', 'today', 'Pinned', -2, null),
+		listFolder('y2025', 'today', '2025', 1, 'older'),
+		listFolder('jan', 'today', 'Jan', 0, 'y2025'),
+		listFolder('other', 'other-list', 'Unrelated', 0, null)
+	];
+	const byFolder = new Map<string | null, { id: string; order: number; entries: string[] }[]>([
+		[null, [
+			{ id: 'item-after', order: 2, entries: ['After'] },
+			{ id: 'item-first', order: 0, entries: ['First'] },
+			{ id: 'item-filtered', order: 1, entries: [] }
+		]],
+		['older', [
+			{ id: 'old-b', order: 2, entries: ['Old B'] },
+			{ id: 'old-a', order: 0, entries: ['Old A'] }
+		]],
+		['y2025', [
+			{ id: 'deep-a', order: 1, entries: ['Deep A'] }
+		]]
+	]);
+	const summarize = (nodes: ReturnType<typeof buildListReportEntries<string>>): unknown[] =>
+		nodes.map(node => node.kind === 'item' ? node.item : [node.folderName, summarize(node.entries)]);
+
+	assert.deepEqual(summarize(buildListReportEntries(id => byFolder.get(id) ?? [], listFolders, 'today', undefined)), ['First', 'After']);
+	assert.deepEqual(summarize(buildListReportEntries(id => byFolder.get(id) ?? [], listFolders, 'today', 0)), ['First', 'After']);
+	assert.deepEqual(summarize(buildListReportEntries(id => byFolder.get(id) ?? [], listFolders, 'today', 1)), [
+		['Pinned', []],
+		'First',
+		['Older Stuff', ['Old A', 'Old B']],
+		'After'
+	]);
+	assert.deepEqual(summarize(buildListReportEntries(id => byFolder.get(id) ?? [], listFolders, 'today', 2)), [
+		['Pinned', []],
+		'First',
+		['Older Stuff', ['Old A', ['2025', ['Deep A']], 'Old B']],
+		'After'
+	]);
+	assert.deepEqual(summarize(buildListReportEntries(id => byFolder.get(id) ?? [], listFolders, 'today', Infinity)), [
+		['Pinned', []],
+		'First',
+		['Older Stuff', ['Old A', ['2025', [['Jan', []], 'Deep A']], 'Old B']],
+		'After'
+	]);
 });
 
 test('depth is relative to the selected path, and overlapping selections are only shown once', () => {
