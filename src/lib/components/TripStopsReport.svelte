@@ -43,7 +43,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${TRIP_STOPS_REPORT_TITLE}</title>
 <style>
-body { background: #000; color: #fff; font: ${settings.reportFontSize}px/1.6 ui-monospace, monospace; margin: 0; padding: 1.5rem 2rem; }
+body { background: #000; color: #fff; font: ${settings.reportFontSize}px/1.6 ui-monospace, monospace; margin: 0; padding: 1rem 4px; }
 h1 { color: #cba6f7; font-size: 1.15em; }
 .trip-report-meta { color: #aaa; }
 ${tripStopsReportCss}
@@ -80,9 +80,9 @@ ${tripStopsReportCss}
 
 <style>
 	.trip-report { min-height: 100dvh; background: #000; color: #fff; font: var(--report-font-size, 14px)/1.6 ui-monospace, monospace; }
-	header { position: sticky; top: 0; display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; padding: 0.75rem 1rem; border-bottom: 1px solid #333; background: #000; }
+	header { position: sticky; top: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding: 0.65rem max(4px, env(safe-area-inset-right)) 0.65rem max(4px, env(safe-area-inset-left)); border-bottom: 1px solid #333; background: #000; }
 	h1 { flex: 1; margin: 0; color: #cba6f7; font-size: 1.15em; }
 	button { color: #cba6f7; background: transparent; border: 1px solid #585b70; border-radius: 6px; padding: 0.3rem 0.55rem; cursor: pointer; }
 	button:disabled { opacity: 0.6; cursor: default; }
-	main { padding: 1.1rem 1.5rem 2rem; }
+	main { padding: 1rem max(4px, env(safe-area-inset-right)) 2rem max(4px, env(safe-area-inset-left)); }
 </style>
