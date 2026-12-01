@@ -1,5 +1,8 @@
 <script lang="ts">
-    import { onDestroy, onMount, tick, type Snippet } from 'svelte';
+    import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
+    import { appUrl } from '$lib/urls';
+    import TripStopsReport from './TripStopsReport.svelte';
+    import { DEFAULT_TRIP_STOP_RADIUS, TRIP_STOP_RADII } from '$lib/tripStopsReport';
     import catalogue from '$lib/locations/melbourne.json';
     import suburbCatalogue from '$lib/locations/melbourne-suburbs.json';
     import { suburbLocations } from '$lib/suburbLocations';
@@ -34,14 +37,14 @@
     import type { BillSection } from '$lib/billsInclude';
     import type { CalendarSection } from '$lib/calendarInclude';
 
-    let { onBack, onOpenList, onOpenItem }: { onBack: () => void; onOpenList: (listId: string) => void; onOpenItem: (listId: string, itemId: string) => void } = $props();
-    const restoredReturn = consumeNearbyReturnSnapshot();
+    let { onBack, onOpenList, onOpenItem, reportRadius }: { onBack: () => void; onOpenList?: (listId: string) => void; onOpenItem?: (listId: string, itemId: string) => void; reportRadius?: number } = $props();
+    const restoredReturn = untrack(() => reportRadius === undefined ? consumeNearbyReturnSnapshot() : null);
     function openPill(pill: ReturnType<typeof nearbyListPills>[number]) {
-        if (pill.id.startsWith('list:')) onOpenList(pill.list.id);
-        else onOpenItem(pill.list.id, pill.errands[0].inclusion?.sourceItemId ?? pill.errands[0].item.id);
+        if (pill.id.startsWith('list:')) onOpenList?.(pill.list.id);
+        else onOpenItem?.(pill.list.id, pill.errands[0].inclusion?.sourceItemId ?? pill.errands[0].item.id);
     }
     function openErrand(errand: Errand) {
-        onOpenItem(errand.list.id, errand.inclusion?.sourceItemId ?? sourceItemId(errand));
+        onOpenItem?.(errand.list.id, errand.inclusion?.sourceItemId ?? sourceItemId(errand));
     }
     function captureReturnSnapshot(stopKey?: string) {
         saveNearbyReturnSnapshot({
@@ -69,7 +72,7 @@
     }
     function navigateToList(listId: string) {
         captureReturnSnapshot();
-        onOpenList(listId);
+        onOpenList?.(listId);
     }
     let billsInclude = $state<BillsInclude>();
     let calendarInclude = $state<CalendarInclude>();
@@ -107,7 +110,8 @@
     let locating = $state(false);
     let locationError = $state('');
     let showLocationDetails = $state(false);
-    let radius = $state(5);
+    let radius = $state(DEFAULT_TRIP_STOP_RADIUS);
+    const tripRadius = $derived(reportRadius ?? radius);
     const previewLimit = $derived.by(() => { void docState.version; return readNearbyPreviewLimit(); });
     const recentlyModifiedFirst = $derived.by(() => { void docState.version; return readNearbyRecentlyModifiedFirst(); });
     function toggleRecentlyModifiedFirst() {
@@ -351,7 +355,7 @@
     // Move errands (`#a -> #b`) take part in the trip as one errand per leg.
     const isPlaceTag = $derived.by(() => { void docState.version; return placeTagChecker(locations); });
     const tripErrands = $derived(expandMoveLegs(errands, isPlaceTag, nearbyDay.legs ?? {}));
-    const tripStops = $derived(!effectiveFilterEnabled || origin ? nearbyStops(locations, origin, radius, tripErrands) : []);
+    const tripStops = $derived(!effectiveFilterEnabled || origin ? nearbyStops(locations, origin, tripRadius, tripErrands) : []);
     const openErrandIds = $derived(new Set([...errands, ...tripErrands].map(errand => errand.item.id)));
     /** Visits this trip, oldest first, with the errands still open that each one ruled out. */
     const tripVisits = $derived(Object.entries(nearbyDay.visited)
@@ -366,7 +370,7 @@
     const stopsForDay = $derived.by(() => {
         const shown = new Set(tripStops.map(stop => stop.location.id));
         const extra = addedStops.flatMap(stop => stop.location && !shown.has(stop.key)
-            ? nearbyStops([stop.location], null, radius, tripErrands).map(found => ({ ...found, distanceKm: stop.distanceKm })) : []);
+            ? nearbyStops([stop.location], null, tripRadius, tripErrands).map(found => ({ ...found, distanceKm: stop.distanceKm })) : []);
         return [...tripStops, ...extra];
     });
     const dayPlan = $derived(orderMoveLegs(planDayStops({ stops: stopsForDay, errands: tripErrands, isLocationOptional: isLocationOptionalErrand, places: errandPlaces, visits: nearbyDay.visited, order: nearbyDay.order, added: addedStops, customLocations, origin }), stopsForDay, nearbyDay.order));
@@ -531,7 +535,7 @@
     }
 
     $effect(() => {
-        if (commitState.isHistorical) return;
+        if (reportRadius !== undefined || commitState.isHistorical) return;
         rememberNearbyChecklist(checklist.filter(row => !row.done).map(row => ({ id: row.errand.item.id, fingerprint: row.fingerprint })));
     });
 
@@ -786,7 +790,9 @@
                     {#if stop.location && !customIds.has(stop.location.id) && stop.location.source}<a class="source" href={stop.location.source} target="_blank" rel="noopener noreferrer">Location source ↗</a>{/if}
                 </article>
 {/snippet}
-{#if showHotSuburbs && useBuiltInLocations}
+{#if reportRadius !== undefined}
+    <TripStopsReport plan={dayPlan} loading={includesLoading} errors={includeErrors} {onBack} />
+{:else if showHotSuburbs && useBuiltInLocations}
     <HotSuburbsScreen initialIds={hotSuburbIds} onBack={() => showHotSuburbs = false} onSave={saveHotSuburbs} />
 {:else}
 <div class="nearby-screen">
@@ -916,16 +922,19 @@
                 {#if origin}<p class="origin">{originLabel}{accuracy !== null ? ` · GPS accuracy approximately ${Math.round(accuracy)} m` : ''}</p>{/if}
                 {#if effectiveFilterEnabled && effectiveSavedLocation}<p class="hint">Last updated: {new Date(effectiveSavedLocation.updatedAt).toLocaleString()}</p>{/if}
             </div>
-            <div class="filters">{#if effectiveFilterEnabled}<label>Within <select bind:value={radius}>{#each [1, 2, 5, 10, 25, 50] as km}<option value={km}>{km} km</option>{/each}</select></label>{:else}<p class="hint">No filter · Matching errands at any distance</p>{/if}</div>
+            <div class="filters">{#if effectiveFilterEnabled}<label>Within <select bind:value={radius}>{#each TRIP_STOP_RADII as km}<option value={km}>{km} km</option>{/each}</select></label>{:else}<p class="hint">No filter · Matching errands at any distance</p>{/if}</div>
         </section>
 
         <section class="page-section suggestions" aria-labelledby="suggested-stops-heading" bind:this={todaysStopsEl} class:section-highlight={highlightedTarget === 'trip-stops'}>
             <div class="day-heading"><h2 id="suggested-stops-heading">Trip stops</h2>
-                <button class="rearrange-toggle" class:active={rearrangeView} aria-pressed={rearrangeView} onclick={() => { rearrangeView = !rearrangeView; if (rearrangeView) editingPlaceId = null; }}
-                    title={rearrangeView ? 'Show full stop details' : 'Rearrange view: one line per stop, and add locations'}>
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4 5 7l3 3" /><path d="M5 7h14" /><path d="m16 14 3 3-3 3" /><path d="M19 17H5" /></svg>
-                    <span>Rearrange</span>
-                </button>
+                <div class="day-heading-actions">
+                    <a class="trip-report-link" href={appUrl(`/trip-stops-report?radius=${radius}`)} target="_blank" rel="noopener noreferrer">Open report</a>
+                    <button class="rearrange-toggle" class:active={rearrangeView} aria-pressed={rearrangeView} onclick={() => { rearrangeView = !rearrangeView; if (rearrangeView) editingPlaceId = null; }}
+                        title={rearrangeView ? 'Show full stop details' : 'Rearrange view: one line per stop, and add locations'}>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4 5 7l3 3" /><path d="M5 7h14" /><path d="m16 14 3 3-3 3" /><path d="M19 17H5" /></svg>
+                        <span>Rearrange</span>
+                    </button>
+                </div>
             </div>
             {#if needsOrigin}
                 <p class="empty">Choose No filter to see matching errands at any distance, or use your location or a starting-point pill to see nearby errands. Places you add and places you type for location-free errands still appear below.</p>
@@ -1327,6 +1336,8 @@
     .visit-number { font-weight: normal; font-size: .8em; }
     .day-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
     .day-heading h2 { margin: 0; }
+    .day-heading-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .5rem; }
+    .trip-report-link { color: var(--accent); padding: .25rem; }
     .rearrange-toggle { display: inline-flex; align-items: center; gap: .35rem; padding: .4rem .65rem; min-height: 40px; font-size: .9rem; }
     .rearrange-toggle.active { background: var(--accent); border-color: var(--accent); color: #fff; }
     .stop-pills { margin: .7rem 0 0; display: flex; flex-direction: column; gap: .4rem; }

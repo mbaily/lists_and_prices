@@ -16,6 +16,7 @@
 	} from '$lib/data';
 	import { getSmartFolders, showReportContents } from '$lib/smartFolders.svelte';
 	import { buildReportContents, reportAnchor, type ReportContentsEntry } from '$lib/reportContents';
+	import { reportTodoCheckbox } from '$lib/reportTodoCheckbox';
 	import '$lib/reportContents.css';
 	import { base } from '$app/paths';
 	import { reportNameParts, reportIncludes, reportPlainName, type ReportInclude } from '$lib/reportIncludes';
@@ -27,7 +28,7 @@
 
 	let { reportName, mode = 'smart-folder', onBack }: { reportName: string; mode?: 'smart-folder' | 'favourites'; onBack: () => void } = $props();
 
-	type ItemEntry = { id: string; name: string; date: string; isNote: boolean; includes: ReportInclude[]; children: ItemEntry[] };
+	type ItemEntry = { id: string; name: string; date: string; isNote: boolean; done: boolean; includes: ReportInclude[]; children: ItemEntry[] };
 	type ListBlock = { listName: string; listId: string; items: ItemEntry[] };
 	type FolderBlock = { folderName: string; folderId: string; parentId: string | null; lists: ListBlock[] };
 
@@ -55,6 +56,7 @@
 				name: i.name,
 				date: formatDate(i.createdAt),
 				isNote: i.note,
+				done: isItemDone(i, folder),
 				includes: reportIncludes(i.name),
 				children: buildItemTree(allListItems, i.id, folder)
 			}));
@@ -103,6 +105,7 @@
 						name: i.name,
 						date: formatDate(i.createdAt),
 						isNote: i.note,
+						done: isItemDone(i, folder),
 						includes: reportIncludes(i.name),
 						children: buildItemTree(listItems, i.id, folder)
 					}));
@@ -341,7 +344,10 @@
 									{#snippet renderItem(item: ItemEntry, depth: number)}
 										<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_tabindex -->
 										<div class="rf-item rf-clickable" id={hasContents && depth === 0 ? reportAnchor('item', item.id) : undefined} tabindex={hasContents && depth === 0 ? -1 : undefined} style="margin-left: {depth * 2}ch" onclick={() => navigateToList(lb.listId)}>
-											{#if item.isNote}<span class="rf-note-mark">↳ </span>{:else}<span class="rf-bullet">• </span>{/if}{#each reportNameParts(item.name) as part}{#if part.type === 'include'}<a class="rf-ref-pill" href={part.include.type === 'bills' ? billsUrl : calendarUrl} target="_blank" rel="noopener noreferrer" onclick={(e) => e.stopPropagation()}>{part.label}</a>{:else}{#if part.type === 'url'}<a class="rf-url" href={part.value} target="_blank" rel="noopener noreferrer" onclick={(e) => e.stopPropagation()}>{part.value}</a>{:else if part.type === 'tag'}<span class="rf-tag-pill" onclick={(e) => e.stopPropagation()}>{part.value}</span>{:else if part.type === 'item-ref' || part.type === 'list-ref' || part.type === 'folder-ref' || part.type === 'wiki-ref'}<a class="rf-ref-pill" href={part.type === 'wiki-ref' ? `#wiki:${encodeURI(slugifyWikiPage(part.value))}` : `#l/${encodeURIComponent(lb.listId)}`} onclick={(e) => { e.stopPropagation(); if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; if (part.type !== 'wiki-ref') { e.preventDefault(); navigateToList(lb.listId); } }}>{resolveRefName(part.type, part.value)}</a>{:else}{part.value}{/if}{/if}{/each}{#if item.date}<span class="rf-date"> ({item.date})</span>{/if}
+											{#if item.isNote}<span class="rf-note-mark">↳ </span>{:else if mode === 'smart-folder'}
+												{@const checkbox = reportTodoCheckbox(item.done)}
+												<span class="rf-bullet" role="img" aria-label={checkbox.label}>{checkbox.symbol}</span>{' '}
+											{:else}<span class="rf-bullet">• </span>{/if}{#each reportNameParts(item.name) as part}{#if part.type === 'include'}<a class="rf-ref-pill" href={part.include.type === 'bills' ? billsUrl : calendarUrl} target="_blank" rel="noopener noreferrer" onclick={(e) => e.stopPropagation()}>{part.label}</a>{:else}{#if part.type === 'url'}<a class="rf-url" href={part.value} target="_blank" rel="noopener noreferrer" onclick={(e) => e.stopPropagation()}>{part.value}</a>{:else if part.type === 'tag'}<span class="rf-tag-pill" onclick={(e) => e.stopPropagation()}>{part.value}</span>{:else if part.type === 'item-ref' || part.type === 'list-ref' || part.type === 'folder-ref' || part.type === 'wiki-ref'}<a class="rf-ref-pill" href={part.type === 'wiki-ref' ? `#wiki:${encodeURI(slugifyWikiPage(part.value))}` : `#l/${encodeURIComponent(lb.listId)}`} onclick={(e) => { e.stopPropagation(); if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; if (part.type !== 'wiki-ref') { e.preventDefault(); navigateToList(lb.listId); } }}>{resolveRefName(part.type, part.value)}</a>{:else}{part.value}{/if}{/if}{/each}{#if item.date}<span class="rf-date"> ({item.date})</span>{/if}
 										</div>
 										{#each itemIncludeLines(item) as block}
 											{#each block.lines as line}

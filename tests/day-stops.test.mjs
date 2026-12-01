@@ -27,6 +27,29 @@ function setup() {
     return { app, list, plan, visit };
 }
 
+test('Trip Stops report keeps trip order and combines errands without a stop under Unassigned', () => {
+    const { app, list, plan } = setup();
+    try {
+        const { tripStopsReportLines } = app.load('src/lib/tripStopsReport.ts');
+        const milk = app.data.createItem(list, 'Milk #coles');
+        const bank = app.data.createItem(list, 'Deposit cash #bank');
+        const unmatched = app.data.createItem(list, 'Pick up a script #chemist');
+        app.data.saveNearbyDayOrder(['place:mum', 'coles-a']);
+        const result = plan([colesA, chemist], {
+            added: [{ key: 'place:mum', name: 'Mum', location: null, distanceKm: null }],
+            visits: { [chemist.id]: { errandIds: [unmatched], exhaustedIds: [unmatched] } }
+        });
+        assert.deepEqual(tripStopsReportLines(result), [
+            { name: 'Mum', count: 0, errands: [] },
+            { name: 'Coles A', count: 1, errands: [{ name: 'Milk #coles', itemId: milk }] },
+            { name: 'Unassigned', count: 2, errands: [
+                { name: 'Deposit cash #bank', itemId: bank },
+                { name: 'Pick up a script #chemist', itemId: unmatched }
+            ] }
+        ]);
+    } finally { app.dispose(); }
+});
+
 test('visited places are only suggested again when nowhere else covers an errand', () => {
     const { app, list, plan, visit } = setup();
     try {

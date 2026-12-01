@@ -47,6 +47,7 @@
 	import { DEFAULT_MARK_NAME, setDestinationMark } from '$lib/destinationMarks';
 	import { getSmartFolders, assignToReport, removeFromReport, deleteReport, showReportContents, setReportContents } from '$lib/smartFolders.svelte';
 	import { buildReportContents, reportAnchor, type ReportContentsEntry } from '$lib/reportContents';
+	import { reportTodoCheckbox } from '$lib/reportTodoCheckbox';
 	import reportContentsCss from '$lib/reportContents.css?raw';
 	import { extractTags, splitWithTags } from '$lib/tags';
 	import ListScreen from './ListScreen.svelte';
@@ -1326,7 +1327,7 @@
 		}
 
 		// Build structured data for both HTML and plain-text
-		type ItemEntry = { id: string; name: string; date: string; isNote: boolean; children: ItemEntry[] };
+		type ItemEntry = { id: string; name: string; date: string; isNote: boolean; done: boolean; children: ItemEntry[] };
 		type ListBlock = { listName: string; listId: string; items: ItemEntry[] };
 		type FolderBlock = { folderName: string; folderId: string; parentId: string | null; lists: ListBlock[] };
 		const folderBlocks: FolderBlock[] = [];
@@ -1347,6 +1348,7 @@
 						? new Date(i.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit' })
 						: '',
 					isNote: i.note,
+					done: isItemDone(i, folder),
 					children: buildItemTree(allListItems, i.id, folder)
 				}));
 		}
@@ -1377,6 +1379,7 @@
 							? new Date(i.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit' })
 							: '',
 						isNote: false,
+						done: isItemDone(i, folder),
 						children: buildItemTree(listItems, i.id, folder)
 					}));
 				if (topItems.length > 0) {
@@ -1447,7 +1450,14 @@
 
 		function renderItemHtml(item: ItemEntry, depth: number): string {
 			let html = `<div class="item"${depth === 0 ? anchorAttributes('item', item.id) : ''} style="margin-left: ${depth * 2}ch">`;
-			html += item.isNote ? `<span class="note-mark">↳ </span>` : `<span class="bullet">• </span>`;
+			if (item.isNote) {
+				html += '<span class="note-mark">↳ </span>';
+			} else if (mode === 'smart-folder') {
+				const checkbox = reportTodoCheckbox(item.done);
+				html += `<span class="bullet" role="img" aria-label="${checkbox.label}">${checkbox.symbol}</span> `;
+			} else {
+				html += '<span class="bullet">• </span>';
+			}
 			const nameHtml = splitWithTags(item.name)
 				.map((p) => {
 					if (p.type === 'url') return `<a class="ref-url" href="${esc(p.value)}" target="_blank" rel="noopener noreferrer">${esc(p.value)}</a>`;
@@ -1819,6 +1829,7 @@ ${bodyHtml}
 								<span class="split-name" style="font-weight: 600;"><span style="font-size: 0.85em;">⭐</span> Favourites</span>
 								<span class="split-right-zone" aria-hidden="true">📤</span>
 							</button>
+							<a class="reports-item reports-link" href={appUrl('/trip-stops-report')} target="_blank" rel="noopener noreferrer" onclick={() => showReportsMenu = false}>Trip Stops</a>
 
 							{#if sfReportNames().length > 0}
 								<div class="reports-header">Smart Folders</div>
@@ -3256,6 +3267,7 @@ ${bodyHtml}
 	}
 	.reports-item:last-child { border-bottom: none; }
 	.reports-item:hover { background: var(--bg2); }
+	.reports-link { text-decoration: none; }
 	.reports-item-split {
 		display: flex;
 		align-items: center;
