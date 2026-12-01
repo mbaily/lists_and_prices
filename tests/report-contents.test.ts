@@ -23,5 +23,37 @@ test('report anchor IDs distinguish entry types and are safe for HTML attributes
 	const anchor = reportAnchor('item', id);
 	assert.match(anchor, /^[a-zA-Z0-9_~-]+$/);
 	assert.notEqual(anchor, reportAnchor('list', id));
+	assert.notEqual(anchor, reportAnchor('list-folder', id));
 	assert.notEqual(reportAnchor('item', ' '), reportAnchor('item', '~20~'));
+});
+
+test('report contents index nested list folders under their owning list', () => {
+	const contents = buildReportContents([
+		{
+			folderId: 'daily', folderName: 'Daily', parentId: null, lists: [
+				{
+					listId: 'log', listName: 'Today',
+					items: [{ id: 'root-item', name: 'Top task' }],
+					folders: [
+						{ folderId: 'older', folderName: 'Older Stuff', parentId: null, items: [{ id: 'old-item', name: 'Follow up' }] },
+						{ folderId: 'y2025', folderName: '2025', parentId: 'older', items: [{ id: 'deep-item', name: 'Archive item' }] }
+					]
+				}
+			]
+		}
+	], name => name);
+	const listEntry = contents[0].children[0];
+	assert.equal(listEntry.kind, 'list');
+	assert.deepEqual(listEntry.children.map(entry => [entry.kind, entry.id, entry.label]), [
+		['item', 'report-item-root-item', 'Top task'],
+		['folder', 'report-list-folder-older', 'Older Stuff']
+	]);
+	const olderEntry = listEntry.children[1];
+	assert.deepEqual(olderEntry.children.map(entry => [entry.kind, entry.id, entry.label]), [
+		['item', 'report-item-old-item', 'Follow up'],
+		['folder', 'report-list-folder-y2025', '2025']
+	]);
+	assert.deepEqual(olderEntry.children[1].children, [
+		{ kind: 'item', id: 'report-item-deep-item', label: 'Archive item', children: [] }
+	]);
 });

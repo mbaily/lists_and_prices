@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
-	import { isFolderEffectivelyArchived, isListEffectivelyArchived, readFolders, readLists } from '$lib/data';
-	import { MAX_REPORT_QUERY_LENGTH, REPORT_QUERY_EXAMPLE, parseSmartReportQuery, resolveSmartReportQuery } from '$lib/smartReportQuery';
+	import { isFolderEffectivelyArchived, isListEffectivelyArchived, readFolders, readListFolders, readLists } from '$lib/data';
+	import { MAX_REPORT_QUERY_LENGTH, REPORT_QUERY_EXAMPLE, parseSmartReportQuery, reportListFolders, resolveSmartReportQuery } from '$lib/smartReportQuery';
 	import { deleteReport, saveReportQuery } from '$lib/smartFolders.svelte';
 
 	let { initialName, initialQuery, onClose }: { initialName?: string; initialQuery?: string; onClose: () => void } = $props();
@@ -31,9 +31,14 @@
 			const activeFolders = folders.filter(folder => !isFolderEffectivelyArchived(folder.id, folders));
 			const lists = readLists().filter(list => list.type !== 'divider' && !isListEffectivelyArchived(list, folders));
 			const { sections, messages } = resolveSmartReportQuery(parseSmartReportQuery(query), activeFolders, lists);
+			const listFolders = sections.some(section => section.kind === 'folder' && section.lists.some(list => list.listFolderDepth))
+				? readListFolders() : [];
 			preview = {
 				text: sections.map(section => section.kind === 'trip' ? 'Trip Stops' :
-					`${section.folder?.name ?? 'Root'}: ${section.lists.map(({ list }) => list.name).join(', ') || 'no lists'}`).join('\n'),
+					`${section.folder?.name ?? 'Root'}: ${section.lists.map(({ list, listFolderDepth }) => {
+						const inside = reportListFolders(listFolders, list.id, listFolderDepth).map(({ folder }) => folder.name);
+						return inside.length ? `${list.name} [${inside.join(', ')}]` : list.name;
+					}).join(', ') || 'no lists'}`).join('\n'),
 				messages
 			};
 		} catch (cause) {
@@ -61,7 +66,8 @@
 				<li><code>FOLDER "Projects" / LAST FOLDER | FIRST 2 LISTS</code></li>
 				<li><code>FOLDER ID "folder-id" / NTH 2 FOLDER | LISTS 2 TO 4</code></li>
 				<li><code>ROOT / FIRST FOLDER / ALL DESCENDANT FOLDERS</code></li>
-				<li><code>FOLDER "Projects" INCLUDE SUBFOLDERS</code> includes Projects and all its descendants. Add <code>DEPTH 1</code> for direct subfolders only, or <code>DEPTH 2</code> for two levels.</li>
+				<li><code>FOLDER "Projects" INCLUDE WORKSPACE FOLDERS</code> (or <code>INCLUDE SUBFOLDERS</code>) includes Projects and its workspace subfolders. Add <code>DEPTH 1</code> for direct subfolders only, or <code>DEPTH 2</code> for two levels.</li>
+				<li><code>FOLDER "Projects" | FIRST 3 LISTS INCLUDE LIST FOLDERS</code> (or <code>INCLUDE LIST SUBFOLDERS</code>) includes subfolders inside each selected list. Add <code>DEPTH 1</code>, <code>DEPTH 2</code>, etc., or combine both clauses on one line.</li>
 				<li><code>FOLDERS MATCHING "Log" | LISTS MATCHING "Daily"</code></li>
 				<li><code>ROOT | LIST ID "list-id"</code></li>
 				<li>Add <code>WITH ALL TODOS</code> or <code>WITH COMPLETED TODOS</code> to a selection. The default is open todos.</li>

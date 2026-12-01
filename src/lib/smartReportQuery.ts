@@ -1,4 +1,4 @@
-import type { Folder, ListMeta } from './data';
+import type { Folder, ListFolder, ListMeta } from './data';
 import { TRIP_STOP_RADII } from './tripStopRadius';
 
 export type ReportTodoFilter = 'open' | 'completed' | 'all';
@@ -9,8 +9,19 @@ type Selector =
 	| { kind: 'last'; count: number }
 	| { kind: 'all' | 'descendants' };
 
+type IncludeClause = { target: 'workspace' | 'list'; depth: number };
+
 type Statement =
-	| { kind: 'selection'; line: number; scope: 'root' | 'folders' | 'all-lists'; folders: Selector[]; subfolderDepth?: number; lists: Selector; todos: ReportTodoFilter }
+	| {
+		kind: 'selection';
+		line: number;
+		scope: 'root' | 'folders' | 'all-lists';
+		folders: Selector[];
+		workspaceFolderDepth?: number;
+		listFolderDepth?: number;
+		lists: Selector;
+		todos: ReportTodoFilter;
+	}
 	| { kind: 'trip'; line: number; radius?: number };
 
 export type SmartReportQuery = { contents: boolean; statements: Statement[] };
@@ -108,10 +119,26 @@ class QueryLine {
 		return { kind: 'name', value: this.takeValue() };
 	}
 
-	subfolderDepth(): number | undefined {
-		if (!this.take('INCLUDE')) return undefined;
-		this.expect('SUBFOLDERS');
-		return this.take('DEPTH') ? this.number(0) : Infinity;
+	private takeFolderWord(): boolean {
+		return this.take('FOLDERS') || this.take('FOLDER') || this.take('SUBFOLDERS') || this.take('SUBFOLDER');
+	}
+
+	includeClause(): IncludeClause | null {
+		if (!this.take('INCLUDE')) return null;
+		let target: 'workspace' | 'list';
+		if (this.take('WORKSPACE')) {
+			if (!this.takeFolderWord()) throw new Error('Expected FOLDERS or SUBFOLDERS after WORKSPACE.');
+			target = 'workspace';
+		} else if (this.take('LIST')) {
+			if (!this.takeFolderWord()) throw new Error('Expected FOLDERS or SUBFOLDERS after LIST.');
+			target = 'list';
+		} else if (this.take('SUBFOLDERS') || this.take('SUBFOLDER')) {
+			target = 'workspace';
+		} else {
+			throw new Error('Expected WORKSPACE FOLDERS, LIST FOLDERS or SUBFOLDERS.');
+		}
+		const depth = this.take('DEPTH') ? this.number(0) : Infinity;
+		return { target, depth };
 	}
 
 	todoFilter(): ReportTodoFilter {
@@ -159,13 +186,42 @@ export function parseSmartReportQuery(source: string): SmartReportQuery {
 				if (standaloneList && !root) {
 					const lists = input.selector('LIST');
 					if (lists.kind === 'range') throw new Error('Put positional lists after a folder selector or ROOT.');
-					statements.push({ kind: 'selection', line, scope: 'all-lists', folders, lists, todos: input.todoFilter() });
+					let listFolderDepth: number | undefined;
+					for (let clause = input.includeClause(); clause; clause = input.includeClause()) {
+						if (clause.target === 'workspace') throw new Error('Use INCLUDE LIST FOLDERS for subfolders inside a list.');
+						if (listFolderDepth !== undefined) throw new Error('Specify INCLUDE LIST FOLDERS once per statement.');
+						listFolderDepth = clause.depth;
+					}
+					statements.push({ kind: 'selection', line, scope: 'all-lists', folders, listFolderDepth, lists, todos: input.todoFilter() });
 				} else {
 					if (!root) folders.push(input.selector('FOLDER'));
 					while (input.take('/')) folders.push(input.selector('FOLDER'));
-					const subfolderDepth = input.subfolderDepth();
-					const lists = input.take('|') ? input.selector('LIST') : { kind: 'all' } as const;
-					statements.push({ kind: 'selection', line, scope: root ? 'root' : 'folders', folders, subfolderDepth, lists, todos: input.todoFilter() });
+					let workspaceFolderDepth: number | undefined;
+					let listFolderDepth: number | undefined;
+					for (let clause = input.includeClause(); clause; clause = input.includeClause()) {
+						if (clause.target === 'workspace') {
+							if (workspaceFolderDepth !== undefined) throw new Error('Specify INCLUDE WORKSPACE FOLDERS once per statement.');
+							workspaceFolderDepth = clause.depth;
+						} else {
+							if (listFolderDepth !== undefined) throw new Error('Specify INCLUDE LIST FOLDERS once per statement.');
+							listFolderDepth = clause.depth;
+						}
+					}
+					const hasListSelector = input.take('|');
+					const lists = hasListSelector ? input.selector('LIST') : { kind: 'all' } as const;
+					if (hasListSelector) {
+						for (let clause = input.includeClause(); clause; clause = input.includeClause()) {
+							if (clause.target === 'workspace') {
+								throw new Error('Put INCLUDE WORKSPACE FOLDERS before |, or use INCLUDE LIST FOLDERS for subfolders inside a list.');
+							}
+							if (listFolderDepth !== undefined) throw new Error('Specify INCLUDE LIST FOLDERS once per statement.');
+							listFolderDepth = clause.depth;
+						}
+					}
+					statements.push({
+						kind: 'selection', line, scope: root ? 'root' : 'folders',
+						folders, workspaceFolderDepth, listFolderDepth, lists, todos: input.todoFilter()
+					});
 				}
 			}
 			if (!input.done) throw new Error('Unexpected text at the end of the statement.');
@@ -177,7 +233,8 @@ export function parseSmartReportQuery(source: string): SmartReportQuery {
 	return { contents, statements };
 }
 
-type SelectedFolder = { kind: 'folder'; folder: Folder | null; lists: { list: ListMeta; todos: ReportTodoFilter }[] };
+type SelectedList = { list: ListMeta; todos: ReportTodoFilter; listFolderDepth?: number };
+type SelectedFolder = { kind: 'folder'; folder: Folder | null; lists: SelectedList[] };
 export type QueryReportSection = SelectedFolder | Extract<Statement, { kind: 'trip' }>;
 
 function select<T extends { id: string; name: string }>(values: T[], selector: Selector, entity: string): T[] {
@@ -194,6 +251,35 @@ function select<T extends { id: string; name: string }>(values: T[], selector: S
 			return matches;
 		}
 	}
+}
+
+function walkSubfolders<T extends { id: string }>(children: Map<string | null, T[]>, id: string | null, maxDepth = Infinity) {
+	const result: { folder: T; depth: number }[] = [];
+	if (maxDepth === 0) return result;
+	const visited = new Set([id]);
+	const stack = (children.get(id) ?? []).map(folder => ({ folder, depth: 1 })).reverse();
+	while (stack.length) {
+		const entry = stack.pop()!;
+		if (visited.has(entry.folder.id)) continue;
+		visited.add(entry.folder.id);
+		result.push(entry);
+		if (entry.depth >= maxDepth) continue;
+		const subfolders = children.get(entry.folder.id) ?? [];
+		for (let index = subfolders.length - 1; index >= 0; index--) stack.push({ folder: subfolders[index], depth: entry.depth + 1 });
+	}
+	return result;
+}
+
+export function reportListFolders(folders: ListFolder[], listId: string, maxDepth: number | undefined) {
+	if (!maxDepth) return [];
+	const children = new Map<string | null, ListFolder[]>();
+	for (const folder of folders.filter(folder => folder.listId === listId).sort((a, b) => a.order - b.order)) {
+		const parentId = folder.parentId ?? null;
+		const siblings = children.get(parentId) ?? [];
+		siblings.push(folder);
+		children.set(parentId, siblings);
+	}
+	return walkSubfolders(children, null, maxDepth);
 }
 
 /** Folders and lists arrive with archived entries and dividers removed. */
@@ -214,26 +300,9 @@ export function resolveSmartReportQuery(query: SmartReportQuery, folders: Folder
 		siblings.push(list);
 		listsByFolder.set(id, siblings);
 	}
-	function descendants(id: string | null, maxDepth = Infinity): Folder[] {
-		if (maxDepth === 0) return [];
-		const result: Folder[] = [];
-		const visited = new Set([id]);
-		const stack = (children.get(id) ?? []).map(folder => ({ folder, depth: 1 })).reverse();
-		while (stack.length) {
-			const { folder, depth } = stack.pop()!;
-			if (visited.has(folder.id)) continue;
-			visited.add(folder.id);
-			result.push(folder);
-			if (depth >= maxDepth) continue;
-			const subfolders = children.get(folder.id) ?? [];
-			for (let index = subfolders.length - 1; index >= 0; index--) stack.push({ folder: subfolders[index], depth: depth + 1 });
-		}
-		return result;
-	}
-
 	const sections: QueryReportSection[] = [];
 	const selectedFolders = new Map<string | null, SelectedFolder>();
-	const selectedLists = new Set<string>();
+	const selectedLists = new Map<string, SelectedList>();
 	const messages: string[] = [];
 	for (const statement of query.statements) {
 		if (statement.kind === 'trip') { sections.push(statement); continue; }
@@ -244,19 +313,21 @@ export function resolveSmartReportQuery(query: SmartReportQuery, folders: Folder
 				for (const parent of matches) {
 					const id = parent?.id ?? null;
 					const scoped = index > 0 || statement.scope === 'root' || selector.kind === 'range' || selector.kind === 'last' || selector.kind === 'all';
-					const candidates = selector.kind === 'descendants' ? descendants(id)
+					const candidates = selector.kind === 'descendants' ? walkSubfolders(children, id).map(({ folder }) => folder)
 						: scoped ? (children.get(id) ?? []) : orderedFolders;
 					for (const candidate of select(candidates, selector, 'Folder')) found.set(candidate.id, candidate);
 				}
 				if (!found.size) throw new Error('No folders match this selector.');
 				matches = [...found.values()];
 			}
-			if (statement.subfolderDepth !== undefined) {
+			if (statement.workspaceFolderDepth !== undefined) {
 				const expanded = new Map<string | null, Folder | null>();
 				for (const folder of matches) {
 					const id = folder?.id ?? null;
 					expanded.set(id, folder);
-					for (const child of descendants(id, statement.subfolderDepth)) expanded.set(child.id, child);
+					for (const { folder: child } of walkSubfolders(children, id, statement.workspaceFolderDepth)) {
+						expanded.set(child.id, child);
+					}
 				}
 				matches = [...expanded.values()];
 			}
@@ -273,9 +344,15 @@ export function resolveSmartReportQuery(query: SmartReportQuery, folders: Folder
 					sections.push(group);
 				}
 				for (const list of result.lists) {
-					if (selectedLists.has(list.id)) continue;
-					selectedLists.add(list.id);
-					group.lists.push({ list, todos: statement.todos });
+					const listFolderDepth = statement.listFolderDepth;
+					const previous = selectedLists.get(list.id);
+					if (previous) {
+						if (listFolderDepth !== undefined) previous.listFolderDepth = Math.max(previous.listFolderDepth ?? 0, listFolderDepth);
+						continue;
+					}
+					const selection = { list, todos: statement.todos, listFolderDepth };
+					selectedLists.set(list.id, selection);
+					group.lists.push(selection);
 				}
 			}
 		} catch (error) {

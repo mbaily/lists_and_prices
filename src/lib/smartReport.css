@@ -77,6 +77,19 @@
 	font-style: italic;
 	margin-bottom: 0.15rem;
 }
+.rf-list-folder-block {
+	margin-top: 0.45rem;
+}
+.rf-list-folder-name {
+	display: inline-block;
+	color: #f9e2af;
+	font-weight: 700;
+	text-decoration: none;
+	margin-bottom: 0.15rem;
+}
+.rf-list-folder-name:hover {
+	text-decoration: underline;
+}
 .rf-item {
 	margin-left: 0;
 	color: #fff;
@@ -152,6 +165,7 @@
 	.rf-scroll { overflow: visible; padding: 0.75rem 0 0; }
 	.rf-screen .report-layout { display: block; }
 	.rf-screen main * { color: #111; background: transparent; }
-	.rf-folder-name, .rf-list-name { break-after: avoid; }
+	.rf-folder-name, .rf-list-name, .rf-list-folder-name { break-after: avoid; }
+	.rf-list-folder-name { text-decoration: none; }
 	.trip-stop-line { break-inside: avoid; }
 }

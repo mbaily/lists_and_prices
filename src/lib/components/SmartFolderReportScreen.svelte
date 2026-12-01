@@ -8,11 +8,13 @@
 		readFolders,
 		readLists,
 		readAllItems,
+		readListFolders,
 		isFolderEffectivelyArchived,
 		isListEffectivelyArchived,
 		isItemDone,
 		type Item,
 		type Folder,
+		type ListFolder,
 		type ListMeta
 	} from '$lib/data';
 	import { getSmartFolders, getReportQueries, showReportContents } from '$lib/smartFolders.svelte';
@@ -23,7 +25,7 @@
 	import smartReportCss from '$lib/smartReport.css?raw';
 	import reportContentsCss from '$lib/reportContents.css?raw';
 	import tripStopsReportCss from '$lib/tripStopsReport.css?raw';
-	import { parseSmartReportQuery, resolveSmartReportQuery, type QueryReportSection, type ReportTodoFilter } from '$lib/smartReportQuery';
+	import { parseSmartReportQuery, reportListFolders, resolveSmartReportQuery, type QueryReportSection, type ReportTodoFilter } from '$lib/smartReportQuery';
 	import { DEFAULT_TRIP_STOP_RADIUS } from '$lib/tripStopRadius';
 	import { TRIP_STOPS_REPORT_TITLE } from '$lib/tripStopsReport';
 	import NearbyErrandsScreen from './NearbyErrandsScreen.svelte';
@@ -39,7 +41,8 @@
 	let { reportName, mode = 'smart-folder', onBack }: { reportName: string; mode?: 'smart-folder' | 'favourites'; onBack: () => void } = $props();
 
 	type ItemEntry = { id: string; name: string; date: string; isNote: boolean; done: boolean; includes: ReportInclude[]; children: ItemEntry[] };
-	type ListBlock = { listName: string; listId: string; items: ItemEntry[] };
+	type ListFolderBlock = { folderName: string; folderId: string; parentId: string | null; depth: number; items: ItemEntry[] };
+	type ListBlock = { listName: string; listId: string; items: ItemEntry[]; folders: ListFolderBlock[] };
 	type FolderBlock = { folderName: string; folderId: string; parentId: string | null; lists: ListBlock[] };
 
 	function formatDate(createdAt: string | null): string {
@@ -52,22 +55,28 @@
 			: '';
 	}
 
-	function buildListBlock(list: ListMeta, items: Item[], folder: Folder | null, filter: ReportTodoFilter): ListBlock {
-		const children = new Map<string | null, Item[]>();
+	function buildListBlock(list: ListMeta, items: Item[], folder: Folder | null, filter: ReportTodoFilter,
+		listFolders: ListFolder[] = [], listFolderDepth?: number, separateListFolders = false): ListBlock {
+		const children = new Map<string | null, Map<string | null, Item[]>>();
 		for (const item of items) {
 			if (item.listId !== list.id || item.heading) continue;
+			const folderId = separateListFolders ? item.listFolderId ?? null : null;
+			const container = children.get(folderId) ?? new Map<string | null, Item[]>();
 			const parentId = item.parentId ?? null;
-			const siblings = children.get(parentId) ?? [];
+			const siblings = container.get(parentId) ?? [];
 			siblings.push(item);
-			children.set(parentId, siblings);
+			container.set(parentId, siblings);
+			children.set(folderId, container);
 		}
-		for (const siblings of children.values()) siblings.sort((a, b) => a.order - b.order);
-		function build(parentId: string | null, atRoot: boolean): ItemEntry[] {
-			return (children.get(parentId) ?? []).flatMap(item => {
+		for (const container of children.values()) {
+			for (const siblings of container.values()) siblings.sort((a, b) => a.order - b.order);
+		}
+		function build(folderId: string | null, parentId: string | null, atRoot: boolean): ItemEntry[] {
+			return (children.get(folderId)?.get(parentId) ?? []).flatMap(item => {
 				const includes = reportIncludes(item.name);
 				const done = isItemDone(item, folder);
 				if (filter === 'open' && done && (atRoot || !item.note)) return [];
-				if (filter === 'completed' && !done && !item.note) return build(item.id, atRoot);
+				if (filter === 'completed' && !done && !item.note) return build(folderId, item.id, atRoot);
 				if (atRoot && item.note && !includes.length) return [];
 				return [{
 					id: item.id,
@@ -76,11 +85,16 @@
 					isNote: item.note,
 					done,
 					includes,
-					children: build(item.id, false)
+					children: build(folderId, item.id, false)
 				}];
 			});
 		}
-		return { listId: list.id, listName: list.name, items: build(null, true) };
+		return {
+			listId: list.id, listName: list.name, items: build(null, null, true),
+			folders: reportListFolders(listFolders, list.id, listFolderDepth).map(({ folder, depth }) => ({
+				folderId: folder.id, folderName: folder.name, parentId: folder.parentId, depth, items: build(folder.id, null, true)
+			}))
+		};
 	}
 
 	const querySource = $derived(mode === 'smart-folder' ? getReportQueries().get(reportName) : undefined);
@@ -107,11 +121,13 @@
 	const folderBlocks = $derived.by((): FolderBlock[] => {
 		const { folders, lists, items } = reportInputs;
 		if (queryResult) {
+			const listFolders = queryResult.sections.some(section => section.kind === 'folder' && section.lists.some(list => list.listFolderDepth))
+				? readListFolders() : [];
 			return queryResult.sections.flatMap(section => section.kind === 'trip' ? [] : [{
 				folderId: section.folder?.id ?? '',
 				folderName: section.folder?.name ?? 'Root',
 				parentId: section.folder?.parentId ?? null,
-				lists: section.lists.map(({ list, todos }) => buildListBlock(list, items, section.folder, todos))
+				lists: section.lists.map(({ list, todos, listFolderDepth }) => buildListBlock(list, items, section.folder, todos, listFolders, listFolderDepth, true))
 			}]);
 		}
 		const folderIds = getSmartFolders()[reportName] ?? [];
@@ -154,7 +170,12 @@
 				visit(entry.children);
 			}
 		};
-		for (const fb of folderBlocks) for (const lb of fb.lists) visit(lb.items);
+		for (const fb of folderBlocks) {
+			for (const lb of fb.lists) {
+				visit(lb.items);
+				for (const folder of lb.folders) visit(folder.items);
+			}
+		}
 		return { bills: [...bills].sort(), calendar: [...calendar].sort() };
 	}
 	const includeSections = $derived.by(collectSections);
@@ -261,7 +282,10 @@
 		document.body.removeChild(a);
 	}
 
-	function navigateToList(listId: string) { navigate(appUrl(`/#l/${listId}`)); }
+	function navigateToList(listId: string, folderId: string | null = null) {
+		const listPath = encodeURIComponent(listId);
+		navigate(appUrl(folderId ? `/#l/${listPath}/${encodeURIComponent(folderId)}` : `/#l/${listPath}`));
+	}
 	function navigateToFolder(folderId: string) {
 		// Build the full ancestor path so the breadcrumb is correct for nested folders
 		const allFolders = readFolders();
@@ -425,9 +449,9 @@
 									<div class="rf-list-block">
 										<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_tabindex -->
 										<div class="rf-list-name rf-clickable" id={hasContents ? reportAnchor('list', lb.listId) : undefined} tabindex={hasContents ? -1 : undefined} onclick={() => navigateToList(lb.listId)}>{lb.listName}</div>
-										{#snippet renderItem(item: ItemEntry, depth: number)}
+										{#snippet renderItem(item: ItemEntry, depth: number, listFolderId: string | null = null)}
 											<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_tabindex -->
-											<div class="rf-item rf-clickable" id={hasContents && depth === 0 ? reportAnchor('item', item.id) : undefined} tabindex={hasContents && depth === 0 ? -1 : undefined} style="margin-left: {depth * 2}ch" onclick={() => navigateToList(lb.listId)}>
+											<div class="rf-item rf-clickable" id={hasContents && depth === 0 ? reportAnchor('item', item.id) : undefined} tabindex={hasContents && depth === 0 ? -1 : undefined} style="margin-left: {depth * 2}ch" onclick={() => navigateToList(lb.listId, listFolderId)}>
 												{#if item.isNote}<span class="rf-note-mark">↳ </span>{:else if mode === 'smart-folder'}
 													{@const checkbox = reportTodoCheckbox(item.done)}
 													<span class="rf-bullet" role="img" aria-label={checkbox.label}>{checkbox.symbol}</span>{' '}
@@ -441,13 +465,25 @@
 												{/each}
 											{/each}
 											{#each item.children as child}
-												{@render renderItem(child, depth + 1)}
+												{@render renderItem(child, depth + 1, listFolderId)}
 											{/each}
 										{/snippet}
 										{#each lb.items as item}
 											{@render renderItem(item, 0)}
 										{/each}
-										{#if queryResult && lb.items.length === 0}<p class="rf-empty">No matching todos.</p>{/if}
+										{#each lb.folders as lf (lf.folderId)}
+											{@const hasChildFolders = lb.folders.some(other => other.parentId === lf.folderId)}
+											<section class="rf-list-folder-block" style="margin-inline-start: {lf.depth * 2}ch">
+												<a class="rf-list-folder-name" id={hasContents ? reportAnchor('list-folder', lf.folderId) : undefined}
+													href={appUrl(`/#l/${encodeURIComponent(lb.listId)}/${encodeURIComponent(lf.folderId)}`)}
+													target="_blank" rel="noopener noreferrer">{lf.folderName}</a>
+												{#each lf.items as item}
+													{@render renderItem(item, 0, lf.folderId)}
+												{/each}
+												{#if queryResult && lf.items.length === 0 && !hasChildFolders}<p class="rf-empty">No matching todos.</p>{/if}
+											</section>
+										{/each}
+										{#if queryResult && lb.items.length === 0 && lb.folders.length === 0}<p class="rf-empty">No matching todos.</p>{/if}
 									</div>
 								{/each}
 								{#if queryResult && fb.lists.length === 0}<p class="rf-empty">No lists in this folder.</p>{/if}

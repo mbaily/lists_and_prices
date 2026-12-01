@@ -23,8 +23,11 @@ Open the saved report and choose **Print**. The HTML snapshot contains the same 
 | `FOLDER "Projects" / FIRST 3 FOLDERS` | Lists in the first three direct subfolders |
 | `FOLDER "Projects" / ALL FOLDERS` | Lists in all direct subfolders |
 | `FOLDER "Projects" / ALL DESCENDANT FOLDERS` | Lists in descendants at every depth |
-| `FOLDER "Projects" INCLUDE SUBFOLDERS` | Projects and its subfolders at every depth |
-| `FOLDER "Projects" INCLUDE SUBFOLDERS DEPTH 2` | Projects, its direct subfolders and their direct subfolders |
+| `FOLDER "Projects" INCLUDE WORKSPACE FOLDERS` | Projects and its workspace subfolders at every depth (`INCLUDE SUBFOLDERS` is a shorthand) |
+| `FOLDER "Projects" INCLUDE WORKSPACE FOLDERS DEPTH 2` | Projects, its direct workspace subfolders and their direct subfolders |
+| `FOLDER "Projects" \| FIRST 3 LISTS INCLUDE LIST FOLDERS` | The first three lists in Projects, including subfolders inside those lists at every depth |
+| `FOLDER "Projects" \| FIRST 3 LISTS INCLUDE LIST FOLDERS DEPTH 1` | The first three lists in Projects, including direct subfolders inside those lists (`INCLUDE LIST SUBFOLDERS` also works) |
+| `LIST "Shopping" INCLUDE LIST FOLDERS DEPTH 1` | A uniquely named list anywhere in the workspace, including its direct subfolders |
 | `FOLDERS MATCHING "Log" \| TOP 3 LISTS` | The first three direct lists in every folder whose name contains Log |
 | `FOLDER "Projects" \| LISTS 2 TO 4` | The second through fourth lists, inclusive |
 | `FOLDER "Projects" \| LAST 2 LISTS` | The last two lists in their usual order |
@@ -39,6 +42,6 @@ Keywords and name matches are case-insensitive. Put names in double quotes and e
 
 Positions are one-based and follow the saved folder/list order, with archived entries and dividers excluded. A selected list keeps its place in the report even if it has no matching todos. Statements add sections in their written order. Repeated selections of a folder add lists to that folder’s first section, and the first selection of each list determines its todo filter.
 
-Put `INCLUDE SUBFOLDERS` after a folder name, ID or path and before any list selector. `DEPTH 0` includes only the selected folder, `DEPTH 1` adds its direct subfolders, and `DEPTH 2` adds their subfolders too. Omit `DEPTH` to include all levels. Each folder keeps its own section, and a list selector such as `FIRST 3 LISTS` applies separately to each included folder.
+Put `INCLUDE WORKSPACE FOLDERS` (or `INCLUDE SUBFOLDERS`) after a folder name, ID or path and before any `|` list selector to expand workspace subfolders. Put `INCLUDE LIST FOLDERS` (or `INCLUDE LIST SUBFOLDERS`) after a folder or list selector to include subfolders inside each selected list. Both clauses accept an optional `DEPTH n`: `DEPTH 0` includes none, `DEPTH 1` adds direct subfolders, `DEPTH 2` adds two levels, and omitting `DEPTH` includes all levels. You can combine both on the same line, such as `FOLDER "Projects" INCLUDE WORKSPACE FOLDERS DEPTH 1 | FIRST 3 LISTS INCLUDE LIST FOLDERS DEPTH 2`. Each workspace folder keeps its own section, and a list selector such as `FIRST 3 LISTS` applies separately to each included workspace folder. Without `INCLUDE LIST FOLDERS`, query reports show only root items of each selected list.
 
 Queries show open todos by default. Add `WITH ALL TODOS` or `WITH COMPLETED TODOS` after a folder or list selection to show completed entries. Add `TRIP STOPS` at the point where you want the trip section. It uses the current trip and the default 5 km radius, or the explicitly chosen radius if specified. Valid radii are 1, 2, 5, 10, 25 and 50 km. Errands with no planned stop appear on the **Unassigned** line.
