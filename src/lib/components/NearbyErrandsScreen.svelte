@@ -2,7 +2,7 @@
     import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
     import { appUrl } from '$lib/urls';
     import TripStopsReport from './TripStopsReport.svelte';
-    import { DEFAULT_TRIP_STOP_RADIUS, TRIP_STOP_RADII } from '$lib/tripStopsReport';
+    import { DEFAULT_TRIP_STOP_RADIUS, TRIP_STOP_RADII } from '$lib/tripStopRadius';
     import catalogue from '$lib/locations/melbourne.json';
     import suburbCatalogue from '$lib/locations/melbourne-suburbs.json';
     import { suburbLocations } from '$lib/suburbLocations';
@@ -13,7 +13,7 @@
     import AddStopPicker from './AddStopPicker.svelte';
     import StopPillText from './StopPillText.svelte';
     import { readNearbyDay, saveNearbyDayOrder, markNearbyStopVisited, clearNearbyStopVisit, startNewNearbyTrip, setNearbyLegsDone, readErrandPlaces, setErrandPlace, readErrandPlaceHistory, forgetErrandPlace } from '$lib/data';
-    import { normalizePlaceName, planDayStops, type DayStop } from '$lib/dayStops';
+    import { normalizePlaceName, planDayStops, type DayPlan, type DayStop } from '$lib/dayStops';
     import ErrandPlacePicker from './ErrandPlacePicker.svelte';
     import { expandMoveLegs, orderMoveLegs, placeTagChecker, sourceItemId } from '$lib/moveLegs';
     import { groupErrands, errandPreview, stopPillErrands } from '$lib/errandGroups';
@@ -37,7 +37,7 @@
     import type { BillSection } from '$lib/billsInclude';
     import type { CalendarSection } from '$lib/calendarInclude';
 
-    let { onBack, onOpenList, onOpenItem, reportRadius }: { onBack: () => void; onOpenList?: (listId: string) => void; onOpenItem?: (listId: string, itemId: string) => void; reportRadius?: number } = $props();
+    let { onBack, onOpenList, onOpenItem, reportRadius, reportContent }: { onBack?: () => void; onOpenList?: (listId: string) => void; onOpenItem?: (listId: string, itemId: string) => void; reportRadius?: number; reportContent?: Snippet<[DayPlan, boolean, string[]]> } = $props();
     const restoredReturn = untrack(() => reportRadius === undefined ? consumeNearbyReturnSnapshot() : null);
     function openPill(pill: ReturnType<typeof nearbyListPills>[number]) {
         if (pill.id.startsWith('list:')) onOpenList?.(pill.list.id);
@@ -791,7 +791,11 @@
                 </article>
 {/snippet}
 {#if reportRadius !== undefined}
-    <TripStopsReport plan={dayPlan} loading={includesLoading} errors={includeErrors} {onBack} />
+    {#if reportContent}
+        {@render reportContent(dayPlan, includesLoading, includeErrors)}
+    {:else}
+        <TripStopsReport plan={dayPlan} loading={includesLoading} errors={includeErrors} onBack={() => onBack?.()} />
+    {/if}
 {:else if showHotSuburbs && useBuiltInLocations}
     <HotSuburbsScreen initialIds={hotSuburbIds} onBack={() => showHotSuburbs = false} onSave={saveHotSuburbs} />
 {:else}

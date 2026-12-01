@@ -4,8 +4,7 @@ import type { Errand } from './nearbyErrands';
 import { sourceItemId } from './moveLegs';
 
 export const TRIP_STOPS_REPORT_TITLE = 'Trip Stops';
-export const TRIP_STOP_RADII = [1, 2, 5, 10, 25, 50] as const;
-export const DEFAULT_TRIP_STOP_RADIUS = 5;
+export const TRIP_STOPS_EMPTY_MESSAGE = 'No trip stops or unassigned errands.';
 
 function stopLine(name: string, errands: readonly Errand[]) {
 	return {

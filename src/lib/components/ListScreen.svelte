@@ -3076,6 +3076,7 @@
 		{@const it = infoItem}
 		<InfoDialog
 			title={it.name}
+			entityId={it.id}
 			rows={[
 				{ label: 'Type', value: it.heading ? 'Heading' : it.note ? 'Note' : 'Task' },
 				{ label: 'Created', value: fmtDate(it.createdAt) },

@@ -254,7 +254,8 @@ export const helpTopics: HelpTopic[] = [
 					'For another folder, open the same dialog and tick the existing report under Assign to report. Repeat for each folder you want to include.',
 					'Use the gear beside a report under Assign to report to turn on Show table of contents. Folders start collapsed in live reports and new HTML snapshots. Use the arrow to expand a folder, or select its name to jump to its section. Choose Hide contents to tuck away the panel. Select the slim rail on desktop or Show contents on a phone to reopen it at the same spot.',
 					'Untick a report to remove just the current folder from it. The delete-report control removes the report group’s assignments; it does not delete the folders or tasks.',
-					'Choose Done, then open 📋 Smart Folder Reports in the home header to find your report by name.'
+					'Choose Done, then open 📋 Smart Folder Reports in the home header to find your report by name.',
+					'For a query-defined report, choose New query report from Smart Folder Reports. The editor has examples for selecting folders and lists by name, ID or position and adding Trip Stops. Use Entity ID in a folder or list’s Info dialog for an exact reference.'
 				]
 			},
 			{

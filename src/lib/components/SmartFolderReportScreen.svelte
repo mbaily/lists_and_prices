@@ -12,12 +12,22 @@
 		isListEffectivelyArchived,
 		isItemDone,
 		type Item,
-		type Folder
+		type Folder,
+		type ListMeta
 	} from '$lib/data';
-	import { getSmartFolders, showReportContents } from '$lib/smartFolders.svelte';
+	import { getSmartFolders, getReportQueries, showReportContents } from '$lib/smartFolders.svelte';
 	import { buildReportContents, reportAnchor, type ReportContentsEntry } from '$lib/reportContents';
 	import { reportTodoCheckbox } from '$lib/reportTodoCheckbox';
 	import '$lib/reportContents.css';
+	import '$lib/smartReport.css';
+	import smartReportCss from '$lib/smartReport.css?raw';
+	import reportContentsCss from '$lib/reportContents.css?raw';
+	import tripStopsReportCss from '$lib/tripStopsReport.css?raw';
+	import { parseSmartReportQuery, resolveSmartReportQuery, type QueryReportSection, type ReportTodoFilter } from '$lib/smartReportQuery';
+	import { DEFAULT_TRIP_STOP_RADIUS } from '$lib/tripStopRadius';
+	import { TRIP_STOPS_REPORT_TITLE } from '$lib/tripStopsReport';
+	import NearbyErrandsScreen from './NearbyErrandsScreen.svelte';
+	import TripStopsReportLines from './TripStopsReportLines.svelte';
 	import { base } from '$app/paths';
 	import { reportNameParts, reportIncludes, reportPlainName, type ReportInclude } from '$lib/reportIncludes';
 	import { calendarLine, type CalendarSection } from '$lib/calendarInclude';
@@ -42,81 +52,94 @@
 			: '';
 	}
 
-	function buildItemTree(allListItems: Item[], parentId: string | null, folder: Folder | null): ItemEntry[] {
-		return allListItems
-			.filter(
-				(i) =>
-					(i.parentId ?? null) === parentId &&
-					!i.heading &&
-					(!isItemDone(i, folder) || i.note)
-			)
-			.sort((a, b) => a.order - b.order)
-			.map((i) => ({
-				id: i.id,
-				name: i.name,
-				date: formatDate(i.createdAt),
-				isNote: i.note,
-				done: isItemDone(i, folder),
-				includes: reportIncludes(i.name),
-				children: buildItemTree(allListItems, i.id, folder)
-			}));
+	function buildListBlock(list: ListMeta, items: Item[], folder: Folder | null, filter: ReportTodoFilter): ListBlock {
+		const children = new Map<string | null, Item[]>();
+		for (const item of items) {
+			if (item.listId !== list.id || item.heading) continue;
+			const parentId = item.parentId ?? null;
+			const siblings = children.get(parentId) ?? [];
+			siblings.push(item);
+			children.set(parentId, siblings);
+		}
+		for (const siblings of children.values()) siblings.sort((a, b) => a.order - b.order);
+		function build(parentId: string | null, atRoot: boolean): ItemEntry[] {
+			return (children.get(parentId) ?? []).flatMap(item => {
+				const includes = reportIncludes(item.name);
+				const done = isItemDone(item, folder);
+				if (filter === 'open' && done && (atRoot || !item.note)) return [];
+				if (filter === 'completed' && !done && !item.note) return build(item.id, atRoot);
+				if (atRoot && item.note && !includes.length) return [];
+				return [{
+					id: item.id,
+					name: item.name,
+					date: formatDate(item.createdAt),
+					isNote: item.note,
+					done,
+					includes,
+					children: build(item.id, false)
+				}];
+			});
+		}
+		return { listId: list.id, listName: list.name, items: build(null, true) };
 	}
 
-	const folderBlocks = $derived.by((): FolderBlock[] => {
+	const querySource = $derived(mode === 'smart-folder' ? getReportQueries().get(reportName) : undefined);
+	const reportInputs = $derived.by(() => {
 		void docState.version;
-		const allFolders = readFolders();
-		const allLists = readLists();
-		const allItems = readAllItems();
-		const folderIds = getSmartFolders()[reportName] ?? [];
-
-		const reportFolders = allFolders
-			.filter((f) => !isFolderEffectivelyArchived(f.id, allFolders))
-			.filter((f) => {
-				if (mode === 'favourites') {
-					return f.favourite || allLists.some((l) => l.folderId === f.id && l.favourite);
-				}
-				return folderIds.includes(f.id);
-			})
-			.sort((a, b) => a.order - b.order);
-
-		const result: FolderBlock[] = [];
-		for (const folder of reportFolders) {
-			const folderLists = allLists
-				.filter((l) => l.folderId === folder.id && !isListEffectivelyArchived(l, allFolders) && !l.done)
-				.filter((l) => {
-					if (mode === 'favourites') {
-						return l.favourite || folder.favourite;
-					}
-					return true;
-				})
-				.sort((a, b) => a.order - b.order);
-
-			const blocks: ListBlock[] = [];
-			for (const list of folderLists) {
-				const listItems = allItems.filter((i) => i.listId === list.id);
-				const topItems = listItems
-					// Top-level notes only appear when they include bills or calendar events.
-					.filter(
-						(i) => !isItemDone(i, folder) && !i.heading && (!i.note || reportIncludes(i.name).length > 0) && (i.parentId ?? null) === null
-					)
-					.sort((a, b) => a.order - b.order)
-					.map((i) => ({
-						id: i.id,
-						name: i.name,
-						date: formatDate(i.createdAt),
-						isNote: i.note,
-						done: isItemDone(i, folder),
-						includes: reportIncludes(i.name),
-						children: buildItemTree(listItems, i.id, folder)
-					}));
-				if (topItems.length > 0) {
-					blocks.push({ listName: list.name, listId: list.id, items: topItems });
-				}
-			}
-			if (blocks.length > 0) result.push({ folderName: folder.name, folderId: folder.id, parentId: folder.parentId, lists: blocks });
-		}
-		return result;
+		return { folders: readFolders(), lists: readLists(), items: readAllItems() };
 	});
+	const queryResult = $derived.by((): { sections: QueryReportSection[]; messages: string[]; contents: boolean } | null => {
+		if (querySource === undefined) return null;
+		try {
+			const query = parseSmartReportQuery(querySource);
+			const { folders, lists } = reportInputs;
+			return {
+				...resolveSmartReportQuery(query,
+					folders.filter(folder => !isFolderEffectivelyArchived(folder.id, folders)),
+					lists.filter(list => list.type !== 'divider' && !isListEffectivelyArchived(list, folders))),
+				contents: query.contents
+			};
+		} catch (error) {
+			return { sections: [], messages: [error instanceof Error ? error.message : 'Invalid report query.'], contents: false };
+		}
+	});
+
+	const folderBlocks = $derived.by((): FolderBlock[] => {
+		const { folders, lists, items } = reportInputs;
+		if (queryResult) {
+			return queryResult.sections.flatMap(section => section.kind === 'trip' ? [] : [{
+				folderId: section.folder?.id ?? '',
+				folderName: section.folder?.name ?? 'Root',
+				parentId: section.folder?.parentId ?? null,
+				lists: section.lists.map(({ list, todos }) => buildListBlock(list, items, section.folder, todos))
+			}]);
+		}
+		const folderIds = getSmartFolders()[reportName] ?? [];
+		const reportFolders = folders
+			.filter(folder => !isFolderEffectivelyArchived(folder.id, folders))
+			.filter(folder => mode === 'favourites'
+				? folder.favourite || lists.some(list => list.folderId === folder.id && list.favourite)
+				: folderIds.includes(folder.id))
+			.sort((a, b) => a.order - b.order);
+		return reportFolders.flatMap(folder => {
+			const blocks = lists
+				.filter(list => list.folderId === folder.id && !isListEffectivelyArchived(list, folders) && !list.done)
+				.filter(list => mode !== 'favourites' || list.favourite || folder.favourite)
+				.sort((a, b) => a.order - b.order)
+				.map(list => buildListBlock(list, items, folder, 'open'))
+				.filter(block => block.items.length > 0);
+			return blocks.length ? [{ folderName: folder.name, folderId: folder.id, parentId: folder.parentId, lists: blocks }] : [];
+		});
+	});
+
+	type ReportBlock = { kind: 'folder'; block: FolderBlock } | Extract<QueryReportSection, { kind: 'trip' }>;
+	const reportBlocks = $derived.by((): ReportBlock[] => {
+		if (!queryResult) return folderBlocks.map(block => ({ kind: 'folder', block }));
+		let folderIndex = 0;
+		return queryResult.sections.map(section => section.kind === 'trip' ? section : { kind: 'folder', block: folderBlocks[folderIndex++] });
+	});
+	const tripAnchor = 'report-section-trip-stops';
+	let reportLayout = $state<HTMLDivElement>();
 
 	// ── Bills and calendar includes, loaded once from Simple Todo for the whole report ──
 	function collectSections(): { bills: BillSection[]; calendar: CalendarSection[] } {
@@ -202,12 +225,22 @@
 		return allItemsById.get(id)?.name ?? '…';
 	}
 
-	const contents = $derived(mode === 'smart-folder' && showReportContents(reportName)
-		? buildReportContents(folderBlocks, name => reportNameParts(name).map(part => {
+	const contents = $derived.by((): ReportContentsEntry[] => {
+		if (mode !== 'smart-folder' || !(queryResult ? queryResult.contents : showReportContents(reportName))) return [];
+		const entries = buildReportContents(folderBlocks, name => reportNameParts(name).map(part => {
 			if (part.type === 'include') return part.label;
 			if (part.type === 'item-ref' || part.type === 'list-ref' || part.type === 'folder-ref' || part.type === 'wiki-ref') return resolveRefName(part.type, part.value);
 			return part.value;
-		}).join('')) : []);
+		}).join(''));
+		const tripIndex = reportBlocks.findIndex(section => section.kind === 'trip');
+		if (tripIndex !== -1) {
+			const laterIds = new Set(reportBlocks.slice(tripIndex + 1).flatMap(section => section.kind === 'folder' ? [reportAnchor('folder', section.block.folderId)] : []));
+			const before = entries.findIndex(entry => laterIds.has(entry.id));
+			entries.splice(before === -1 ? entries.length : before, 0, { kind: 'section', id: tripAnchor, label: TRIP_STOPS_REPORT_TITLE, children: [] });
+		}
+		return entries;
+	});
+
 	const hasContents = $derived(contents.length > 0);
 
 	let copyStatus = $state<'idle' | 'copied'>('idle');
@@ -258,7 +291,9 @@
 
 	async function copyAsText() {
 		const lines: string[] = [`SMART FOLDER: ${reportName}`, ''];
-		if (folderBlocks.length === 0) {
+		if (queryResult) {
+			lines.push(reportLayout?.querySelector('main')?.innerText ?? '');
+		} else if (folderBlocks.length === 0) {
 			lines.push('(No uncompleted todos found)');
 		} else {
 			for (const fb of folderBlocks) {
@@ -278,12 +313,47 @@
 			/* silently fail */
 		}
 	}
+	function openQuerySnapshot() {
+		if (!reportLayout) return;
+		const layout = reportLayout.cloneNode(true) as HTMLDivElement;
+		for (const link of layout.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+			if (link.getAttribute('href')?.startsWith('#report-')) continue;
+			link.href = link.href;
+		}
+		for (const target of layout.querySelectorAll('.rf-clickable')) target.classList.remove('rf-clickable');
+		const title = document.createElement('span');
+		title.textContent = reportName;
+		const safeTitle = title.innerHTML;
+		const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${safeTitle}</title>
+<style>body { margin: 0; } ${smartReportCss} ${reportContentsCss} ${tripStopsReportCss}</style>
+</head>
+<body>
+<div class="rf-screen" style="--rf-font-size: ${settings.reportFontSize}px">
+<header class="rf-header"><h1 class="rf-title">${safeTitle}</h1></header>
+<div class="rf-scroll">${layout.outerHTML}</div>
+</div>
+</body>
+</html>`;
+		const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+		navigate(url);
+		setTimeout(() => URL.revokeObjectURL(url), 60_000);
+	}
+
 </script>
 
 <div class="rf-screen" style="--rf-font-size: {settings.reportFontSize}px">
 	<header class="rf-header">
 		<button class="rf-back" onclick={onBack} aria-label="Back">←</button>
-		<span class="rf-title">📋 {reportName}</span>
+		<h1 class="rf-title">📋 {reportName}</h1>
+		{#if queryResult}
+			<button class="rf-copy" onclick={() => window.print()}>Print</button>
+			<button class="rf-copy" onclick={openQuerySnapshot}>HTML snapshot</button>
+		{/if}
 		<button
 			class="rf-copy"
 			class:copied={copyStatus === 'copied'}
@@ -299,7 +369,7 @@
 	{#if calendarSectionsUsed.length}<CalendarInclude bind:this={calendarLoader} sections={calendarSectionsUsed} displaySections={[]} />{/if}
 
 	<div class="rf-scroll">
-		<div class:report-layout={hasContents}>
+		<div class:report-layout={hasContents} bind:this={reportLayout}>
 			{#if hasContents}
 				<nav class="report-contents" aria-label="Table of contents">
 					<details open>
@@ -330,186 +400,62 @@
 				</nav>
 			{/if}
 			<main>
-				{#if folderBlocks.length === 0}
-					<p class="rf-empty">(No uncompleted todos found)</p>
+				{#each queryResult?.messages ?? [] as message}
+					<p class="rf-query-message" role="status">{message}</p>
+				{/each}
+				{#if reportBlocks.length === 0}
+					<p class="rf-empty">{queryResult ? 'No sections matched this query.' : '(No uncompleted todos found)'}</p>
 				{:else}
-					{#each folderBlocks as fb}
-						<div class="rf-folder-block">
-							<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_tabindex -->
-							<div class="rf-folder-name rf-clickable" id={hasContents ? reportAnchor('folder', fb.folderId) : undefined} tabindex={hasContents ? -1 : undefined} onclick={() => navigateToFolder(fb.folderId)}>{fb.folderName}</div>
-							{#each fb.lists as lb}
-								<div class="rf-list-block">
-									<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_tabindex -->
-									<div class="rf-list-name rf-clickable" id={hasContents ? reportAnchor('list', lb.listId) : undefined} tabindex={hasContents ? -1 : undefined} onclick={() => navigateToList(lb.listId)}>{lb.listName}</div>
-									{#snippet renderItem(item: ItemEntry, depth: number)}
-										<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_tabindex -->
-										<div class="rf-item rf-clickable" id={hasContents && depth === 0 ? reportAnchor('item', item.id) : undefined} tabindex={hasContents && depth === 0 ? -1 : undefined} style="margin-left: {depth * 2}ch" onclick={() => navigateToList(lb.listId)}>
-											{#if item.isNote}<span class="rf-note-mark">↳ </span>{:else if mode === 'smart-folder'}
-												{@const checkbox = reportTodoCheckbox(item.done)}
-												<span class="rf-bullet" role="img" aria-label={checkbox.label}>{checkbox.symbol}</span>{' '}
-											{:else}<span class="rf-bullet">• </span>{/if}{#each reportNameParts(item.name) as part}{#if part.type === 'include'}<a class="rf-ref-pill" href={part.include.type === 'bills' ? billsUrl : calendarUrl} target="_blank" rel="noopener noreferrer" onclick={(e) => e.stopPropagation()}>{part.label}</a>{:else}{#if part.type === 'url'}<a class="rf-url" href={part.value} target="_blank" rel="noopener noreferrer" onclick={(e) => e.stopPropagation()}>{part.value}</a>{:else if part.type === 'tag'}<span class="rf-tag-pill" onclick={(e) => e.stopPropagation()}>{part.value}</span>{:else if part.type === 'item-ref' || part.type === 'list-ref' || part.type === 'folder-ref' || part.type === 'wiki-ref'}<a class="rf-ref-pill" href={part.type === 'wiki-ref' ? `#wiki:${encodeURI(slugifyWikiPage(part.value))}` : `#l/${encodeURIComponent(lb.listId)}`} onclick={(e) => { e.stopPropagation(); if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; if (part.type !== 'wiki-ref') { e.preventDefault(); navigateToList(lb.listId); } }}>{resolveRefName(part.type, part.value)}</a>{:else}{part.value}{/if}{/if}{/each}{#if item.date}<span class="rf-date"> ({item.date})</span>{/if}
-										</div>
-										{#each itemIncludeLines(item) as block}
-											{#each block.lines as line}
-												<div class="rf-include-line" class:rf-include-muted={line.muted} class:rf-important={line.important} style="margin-left: {(depth + 1) * 2}ch">
-													{#if line.muted}{line.text}{:else}<span class="rf-bullet">- </span><a class="rf-include-link" href={block.include.type === 'bills' ? billsUrl : calendarUrl} target="_blank" rel="noopener noreferrer">{line.text}</a>{#if line.important}<span class="rf-important-badge"> ⚠️ Important</span>{/if}{/if}
-												</div>
-											{/each}
-										{/each}
-										{#each item.children as child}
-											{@render renderItem(child, depth + 1)}
-										{/each}
+					{#each reportBlocks as section}
+						{#if section.kind === 'trip'}
+							<section class="rf-folder-block" aria-labelledby={tripAnchor}>
+								<h2 class="rf-folder-name" id={tripAnchor} tabindex="-1">{TRIP_STOPS_REPORT_TITLE}</h2>
+								<NearbyErrandsScreen reportRadius={section.radius ?? DEFAULT_TRIP_STOP_RADIUS}>
+									{#snippet reportContent(plan, loading, errors)}
+										<TripStopsReportLines {plan} {loading} {errors} />
 									{/snippet}
-									{#each lb.items as item}
-										{@render renderItem(item, 0)}
-									{/each}
-								</div>
-							{/each}
-						</div>
+								</NearbyErrandsScreen>
+							</section>
+						{:else}
+							{@const fb = section.block}
+							<div class="rf-folder-block">
+								<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_tabindex -->
+								<div class="rf-folder-name" class:rf-clickable={!!fb.folderId} id={hasContents ? reportAnchor('folder', fb.folderId) : undefined} tabindex={hasContents ? -1 : undefined} onclick={() => { if (fb.folderId) navigateToFolder(fb.folderId); }}>{fb.folderName}</div>
+								{#each fb.lists as lb}
+									<div class="rf-list-block">
+										<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_tabindex -->
+										<div class="rf-list-name rf-clickable" id={hasContents ? reportAnchor('list', lb.listId) : undefined} tabindex={hasContents ? -1 : undefined} onclick={() => navigateToList(lb.listId)}>{lb.listName}</div>
+										{#snippet renderItem(item: ItemEntry, depth: number)}
+											<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_tabindex -->
+											<div class="rf-item rf-clickable" id={hasContents && depth === 0 ? reportAnchor('item', item.id) : undefined} tabindex={hasContents && depth === 0 ? -1 : undefined} style="margin-left: {depth * 2}ch" onclick={() => navigateToList(lb.listId)}>
+												{#if item.isNote}<span class="rf-note-mark">↳ </span>{:else if mode === 'smart-folder'}
+													{@const checkbox = reportTodoCheckbox(item.done)}
+													<span class="rf-bullet" role="img" aria-label={checkbox.label}>{checkbox.symbol}</span>{' '}
+												{:else}<span class="rf-bullet">• </span>{/if}{#each reportNameParts(item.name) as part}{#if part.type === 'include'}<a class="rf-ref-pill" href={part.include.type === 'bills' ? billsUrl : calendarUrl} target="_blank" rel="noopener noreferrer" onclick={(e) => e.stopPropagation()}>{part.label}</a>{:else}{#if part.type === 'url'}<a class="rf-url" href={part.value} target="_blank" rel="noopener noreferrer" onclick={(e) => e.stopPropagation()}>{part.value}</a>{:else if part.type === 'tag'}<span class="rf-tag-pill" onclick={(e) => e.stopPropagation()}>{part.value}</span>{:else if part.type === 'item-ref' || part.type === 'list-ref' || part.type === 'folder-ref' || part.type === 'wiki-ref'}<a class="rf-ref-pill" href={part.type === 'wiki-ref' ? `#wiki:${encodeURI(slugifyWikiPage(part.value))}` : `#l/${encodeURIComponent(lb.listId)}`} onclick={(e) => { e.stopPropagation(); if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; if (part.type !== 'wiki-ref') { e.preventDefault(); navigateToList(lb.listId); } }}>{resolveRefName(part.type, part.value)}</a>{:else}{part.value}{/if}{/if}{/each}{#if item.date}<span class="rf-date"> ({item.date})</span>{/if}
+											</div>
+											{#each itemIncludeLines(item) as block}
+												{#each block.lines as line}
+													<div class="rf-include-line" class:rf-include-muted={line.muted} class:rf-important={line.important} style="margin-left: {(depth + 1) * 2}ch">
+														{#if line.muted}{line.text}{:else}<span class="rf-bullet">- </span><a class="rf-include-link" href={block.include.type === 'bills' ? billsUrl : calendarUrl} target="_blank" rel="noopener noreferrer">{line.text}</a>{#if line.important}<span class="rf-important-badge"> ⚠️ Important</span>{/if}{/if}
+													</div>
+												{/each}
+											{/each}
+											{#each item.children as child}
+												{@render renderItem(child, depth + 1)}
+											{/each}
+										{/snippet}
+										{#each lb.items as item}
+											{@render renderItem(item, 0)}
+										{/each}
+										{#if queryResult && lb.items.length === 0}<p class="rf-empty">No matching todos.</p>{/if}
+									</div>
+								{/each}
+								{#if queryResult && fb.lists.length === 0}<p class="rf-empty">No lists in this folder.</p>{/if}
+							</div>
+						{/if}
 					{/each}
 				{/if}
 			</main>
 		</div>
 	</div>
 </div>
-
-<style>
-	.rf-screen {
-		display: flex;
-		flex-direction: column;
-		height: 100dvh;
-		background: #000;
-		color: #fff;
-		font-family: ui-monospace, 'Cascadia Code', 'Fira Mono', monospace;
-		font-size: var(--rf-font-size, 14px);
-	}
-	.rf-header {
-		display: flex;
-		align-items: center;
-		gap: 0.75rem;
-		padding: 0.75rem 1rem;
-		border-bottom: 1px solid #333;
-		flex-shrink: 0;
-	}
-	.rf-back {
-		background: none;
-		border: none;
-		color: #cba6f7;
-		font-size: 1.3rem;
-		cursor: pointer;
-		padding: 0;
-		line-height: 1;
-	}
-	.rf-title {
-		flex: 1;
-		font-weight: 700;
-		color: #cba6f7;
-		font-size: 1em;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.rf-copy {
-		background: #cba6f7;
-		color: #000;
-		border: none;
-		border-radius: 8px;
-		padding: 0.35rem 0.8rem;
-		font-size: 0.85em;
-		font-weight: 700;
-		font-family: inherit;
-		cursor: pointer;
-		opacity: 0.9;
-		transition: background 0.15s;
-	}
-	.rf-copy.copied { background: #a6e3a1; }
-
-	.rf-scroll {
-		flex: 1;
-		overflow-y: auto;
-		padding: 1.5rem 2rem 4rem;
-		line-height: 1.6;
-		--report-contents-offset: 5rem;
-	}
-	.rf-folder-block {
-		margin-bottom: 1.5rem;
-	}
-	.rf-folder-name {
-		font-weight: 700;
-		color: #89b4fa;
-		padding-bottom: 0.15rem;
-		border-bottom: 1px solid #333;
-		margin-bottom: 0.4rem;
-	}
-	.rf-list-block {
-		margin-left: 2ch;
-		margin-top: 0.6rem;
-	}
-	.rf-list-name {
-		color: #a6e3a1;
-		font-style: italic;
-		margin-bottom: 0.15rem;
-	}
-	.rf-item {
-		margin-left: 0;
-		color: #fff;
-		word-break: break-word;
-	}
-	.rf-clickable {
-		cursor: pointer;
-	}
-	.rf-note-mark {
-		color: #888;
-	}
-	.rf-bullet {
-		color: #888;
-	}
-	.rf-date {
-		color: #888;
-		font-size: 0.85em;
-	}
-	.rf-empty {
-		color: #888;
-	}
-	.rf-ref-pill {
-		background: #313244;
-		color: #cba6f7;
-		border-radius: 4px;
-		padding: 0 0.3em;
-		font-size: 0.9em;
-		cursor: pointer;
-		text-decoration: underline dotted;
-	}
-	.rf-ref-pill:hover {
-		background: #45475a;
-	}
-	.rf-url {
-		color: #89b4fa;
-		word-break: break-all;
-	}
-	.rf-include-line {
-		color: #ddd;
-		word-break: break-word;
-	}
-	.rf-include-link {
-		color: inherit;
-		text-decoration: none;
-	}
-	.rf-include-link:hover { text-decoration: underline; }
-	.rf-include-muted {
-		color: #888;
-		font-style: italic;
-	}
-	.rf-important {
-		border-left: 3px solid #f87171;
-		padding-left: 4px;
-		background: rgba(220, 38, 38, 0.2);
-	}
-	.rf-important-badge {
-		color: #fca5a5;
-		font-size: 0.85em;
-	}
-	.rf-tag-pill {
-		color: #f38ba8;
-	}
-</style>

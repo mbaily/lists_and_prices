@@ -1,9 +1,8 @@
 <script lang="ts">
-	import { appUrl } from '$lib/urls';
 	import { settings } from '$lib/settings.svelte';
 	import type { DayPlan } from '$lib/dayStops';
-	import { TRIP_STOPS_REPORT_TITLE, tripStopsReportLines } from '$lib/tripStopsReport';
-	import '$lib/tripStopsReport.css';
+	import { TRIP_STOPS_REPORT_TITLE, TRIP_STOPS_EMPTY_MESSAGE, tripStopsReportLines } from '$lib/tripStopsReport';
+	import TripStopsReportLines from './TripStopsReportLines.svelte';
 	import tripStopsReportCss from '$lib/tripStopsReport.css?raw';
 
 	let { plan, loading, errors, onBack }: {
@@ -14,14 +13,13 @@
 	} = $props();
 
 	const rows = $derived(tripStopsReportLines(plan));
-	const emptyMessage = 'No trip stops or unassigned errands.';
 	const separator = ' • ';
 	let copyStatus = $state<'idle' | 'copied' | 'error'>('idle');
 
 	async function copyReport() {
 		const lines = rows.map(row => [row.name, row.count, ...row.errands.map(errand => errand.name)].join(separator));
 		try {
-			await navigator.clipboard.writeText([TRIP_STOPS_REPORT_TITLE, '', ...(lines.length ? lines : [emptyMessage])].join('\n'));
+			await navigator.clipboard.writeText([TRIP_STOPS_REPORT_TITLE, '', ...(lines.length ? lines : [TRIP_STOPS_EMPTY_MESSAGE])].join('\n'));
 			copyStatus = 'copied';
 		} catch {
 			copyStatus = 'error';
@@ -54,7 +52,7 @@ ${tripStopsReportCss}
 <body>
 <h1>${TRIP_STOPS_REPORT_TITLE}</h1>
 <p class="trip-report-meta">Generated ${escapeHtml(new Date().toLocaleString())}</p>
-<main>${lines ? `<ul class="trip-stop-lines">${lines}</ul>` : `<p>${emptyMessage}</p>`}</main>
+<main>${lines ? `<ul class="trip-stop-lines">${lines}</ul>` : `<p>${TRIP_STOPS_EMPTY_MESSAGE}</p>`}</main>
 </body>
 </html>`;
 		const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
@@ -76,19 +74,7 @@ ${tripStopsReportCss}
 	</header>
 	<main>
 		{#if copyStatus === 'error'}<p role="alert">Could not copy the report.</p>{/if}
-		{#if loading}<p role="status">Loading included errands…</p>{/if}
-		{#each errors as error}<p role="alert">{error}</p>{/each}
-		{#if rows.length}
-			<ul class="trip-stop-lines">
-				{#each rows as row}
-					<li class="trip-stop-line">
-						<strong>{row.name}</strong><span class="trip-stop-separator" aria-hidden="true">{separator}</span><span class="trip-stop-count" aria-label={`${row.count} ${row.count === 1 ? 'errand' : 'errands'}`}>{row.count}</span>{#each row.errands as errand}<span class="trip-stop-separator" aria-hidden="true">{separator}</span><a href={appUrl(`/#i/${encodeURIComponent(errand.itemId)}`)} target="_blank" rel="noopener noreferrer">{errand.name}</a>{/each}
-					</li>
-				{/each}
-			</ul>
-		{:else if !loading}
-			<p>{emptyMessage}</p>
-		{/if}
+		<TripStopsReportLines {plan} {loading} {errors} />
 	</main>
 </div>
 

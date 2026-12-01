@@ -1,5 +1,5 @@
 export type ReportContentsEntry = {
-	kind: 'folder' | 'list' | 'item';
+	kind: 'folder' | 'list' | 'item' | 'section';
 	id: string;
 	label: string;
 	children: ReportContentsEntry[];

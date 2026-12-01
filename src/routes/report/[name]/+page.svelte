@@ -3,12 +3,12 @@
 	import { yjsUrl } from '$lib/urls';
 	import { page } from '$app/state';
 	import { auth, checkSession } from '$lib/auth.svelte';
-	import { initYjs, destroyYjs } from '$lib/yjsStore.svelte';
+	import { initYjs, destroyYjs, idbSynced, localSaveState } from '$lib/yjsStore.svelte';
 	import { reconcileSessionDocument } from '$lib/sessionDocument';
 	import { reloadSettings } from '$lib/settings.svelte';
 	import SmartFolderReportScreen from '$lib/components/SmartFolderReportScreen.svelte';
 
-	const reportName = $derived(decodeURIComponent(page.params.name ?? ''));
+	const reportName = $derived(page.params.name ?? '');
 
 	let ready = $state(false);
 	let authed = $state(false);
@@ -41,7 +41,7 @@
 	<meta name="viewport" content="width=device-width, initial-scale=1" />
 </svelte:head>
 
-{#if !ready}
+{#if !ready || (authed && !idbSynced.done && localSaveState.status !== 'error')}
 	<div class="splash">Loading…</div>
 {:else if !authed}
 	<div class="splash">Not signed in — please open the app and sign in first.</div>

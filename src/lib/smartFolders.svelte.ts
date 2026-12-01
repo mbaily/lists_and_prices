@@ -10,7 +10,8 @@
  * tick so it stays live.
  */
 import { getDoc, getMutableDoc, docState } from './yjsStore.svelte';
-import { readReportAssignments, reportTablesOfContents, setReportMembership } from './reportAssignments';
+import { readReportAssignments, reportQueries, reportTablesOfContents, setReportMembership } from './reportAssignments';
+import { parseSmartReportQuery } from './smartReportQuery';
 
 function readAll(): Record<string, string[]> {
 	try {
@@ -29,6 +30,25 @@ const _smartFolders: SmartFolderMap = $derived.by(() => {
 });
 export function getSmartFolders(): SmartFolderMap { return _smartFolders; }
 
+const queries = $derived.by(() => {
+	void docState.version;
+	try { return new Map(reportQueries(getDoc())); } catch { return new Map<string, string>(); }
+});
+
+export function getReportQueries(): ReadonlyMap<string, string> { return queries; }
+
+export function saveReportQuery(name: string, source: string, editing: boolean): void {
+	name = name.trim();
+	if (!name) throw new Error('Enter a report name.');
+	parseSmartReportQuery(source);
+	const doc = getMutableDoc();
+	const stored = reportQueries(doc);
+	if (editing ? !stored.has(name) : stored.has(name) || Object.hasOwn(readReportAssignments(doc), name)) {
+		throw new Error(editing ? 'This query report was deleted.' : 'A report with that name already exists.');
+	}
+	stored.set(name, source.trim());
+}
+
 export function showReportContents(reportName: string): boolean {
 	void docState.version;
 	return reportTablesOfContents(getDoc()).get(reportName) === true;
@@ -41,6 +61,7 @@ export function setReportContents(reportName: string, show: boolean): void {
 
 export function assignToReport(folderId: string, reportName: string) {
 	const doc = getMutableDoc();
+	if (reportQueries(doc).has(reportName)) return;
 	doc.transact(() => setReportMembership(doc, reportName, folderId, true));
 }
 
@@ -55,6 +76,7 @@ export function deleteReport(reportName: string) {
 		for (const id of readReportAssignments(doc)[reportName] ?? []) setReportMembership(doc, reportName, id, false);
 		doc.getMap('smart-folders').delete(reportName);
 		reportTablesOfContents(doc).delete(reportName);
+		reportQueries(doc).delete(reportName);
 	});
 }
 

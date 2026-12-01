@@ -6,7 +6,8 @@
 	import { reconcileSessionDocument } from '$lib/sessionDocument';
 	import { reloadSettings } from '$lib/settings.svelte';
 	import { yjsUrl } from '$lib/urls';
-	import { DEFAULT_TRIP_STOP_RADIUS, TRIP_STOP_RADII, TRIP_STOPS_REPORT_TITLE } from '$lib/tripStopsReport';
+	import { DEFAULT_TRIP_STOP_RADIUS, TRIP_STOP_RADII } from '$lib/tripStopRadius';
+	import { TRIP_STOPS_REPORT_TITLE } from '$lib/tripStopsReport';
 	import NearbyErrandsScreen from '$lib/components/NearbyErrandsScreen.svelte';
 
 	let ready = $state(false);

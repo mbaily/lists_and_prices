@@ -1,0 +1,273 @@
+import type { Folder, ListMeta } from './data';
+import { TRIP_STOP_RADII } from './tripStopRadius';
+
+export type ReportTodoFilter = 'open' | 'completed' | 'all';
+
+type Selector =
+	| { kind: 'name' | 'id' | 'matching'; value: string }
+	| { kind: 'range'; first: number; last: number }
+	| { kind: 'last'; count: number }
+	| { kind: 'all' | 'descendants' };
+
+type Statement =
+	| { kind: 'selection'; line: number; scope: 'root' | 'folders' | 'all-lists'; folders: Selector[]; lists: Selector; todos: ReportTodoFilter }
+	| { kind: 'trip'; line: number; radius?: number };
+
+export type SmartReportQuery = { contents: boolean; statements: Statement[] };
+
+export const MAX_REPORT_QUERY_LENGTH = 20_000;
+export const REPORT_QUERY_EXAMPLE = 'FOLDER "Daily Fecund & Cognitive Anchor Log" | FIRST 3 LISTS\nTRIP STOPS';
+
+type Token = { text: string; quoted: boolean };
+
+function tokenize(line: string): Token[] {
+	const tokens: Token[] = [];
+	const token = /\s+|"(?:[^"\\]|\\.)*"|[|/]|[^\s"|/]+/gy;
+	let index = 0;
+	while (index < line.length) {
+		token.lastIndex = index;
+		const match = token.exec(line);
+		if (!match) throw new Error('Use double quotes around names and escape embedded quotes with a backslash.');
+		const text = match[0];
+		index = token.lastIndex;
+		if (!text.trim()) continue;
+		const quoted = text.startsWith('"');
+		tokens.push({ text: quoted ? JSON.parse(text) : text, quoted });
+	}
+	return tokens;
+}
+
+class QueryLine {
+	private index = 0;
+	constructor(private tokens: Token[]) {}
+
+	get done() { return this.index === this.tokens.length; }
+	startsWith(keyword: string): boolean {
+		const token = this.tokens[this.index];
+		return !!token && !token.quoted && token.text.toUpperCase() === keyword;
+	}
+
+	take(keyword: string): boolean {
+		if (!this.startsWith(keyword)) return false;
+		this.index++;
+		return true;
+	}
+
+	expect(keyword: string): void {
+		if (!this.take(keyword)) throw new Error(`Expected ${keyword}.`);
+	}
+
+	private takeValue(allowBare = false): string {
+		const token = this.tokens[this.index++];
+		if (!token || (!token.quoted && !allowBare) || !token.text.trim()) throw new Error('Expected a nonempty value in double quotes.');
+		return token.text;
+	}
+
+	private number(): number {
+		const token = this.tokens[this.index++];
+		const value = Number(token?.text);
+		if (!token || token.quoted || !/^\d+$/.test(token.text) || !Number.isSafeInteger(value) || value < 1) {
+			throw new Error('Positions and counts must be positive whole numbers.');
+		}
+		return value;
+	}
+
+	private entity(entity: 'FOLDER' | 'LIST'): void {
+		if (!this.take(entity) && !this.take(entity + 'S')) throw new Error(`Expected ${entity} or ${entity}S.`);
+	}
+
+	selector(entity: 'FOLDER' | 'LIST'): Selector {
+		if (this.take('ALL')) {
+			const descendants = entity === 'FOLDER' && this.take('DESCENDANT');
+			this.entity(entity);
+			return { kind: descendants ? 'descendants' : 'all' };
+		}
+		if (this.take('NTH')) {
+			const n = this.number();
+			this.entity(entity);
+			return { kind: 'range', first: n, last: n };
+		}
+		const first = this.take('FIRST') || this.take('TOP');
+		if (first || this.take('LAST')) {
+			const next = this.tokens[this.index];
+			const count = !next?.quoted && /^\d+$/.test(next?.text ?? '') ? this.number() : 1;
+			this.entity(entity);
+			return first ? { kind: 'range', first: 1, last: count } : { kind: 'last', count };
+		}
+		this.entity(entity);
+		if (this.take('ID')) return { kind: 'id', value: this.takeValue(true) };
+		if (this.take('MATCHING')) return { kind: 'matching', value: this.takeValue() };
+		if (this.take('NAME')) return { kind: 'name', value: this.takeValue() };
+		const next = this.tokens[this.index];
+		if (!next?.quoted && /^\d+$/.test(next?.text ?? '')) {
+			const first = this.number();
+			const last = this.take('TO') ? this.number() : first;
+			if (last < first) throw new Error('The end of a range must be at or after its start.');
+			return { kind: 'range', first, last };
+		}
+		return { kind: 'name', value: this.takeValue() };
+	}
+
+	todoFilter(): ReportTodoFilter {
+		if (!this.take('WITH')) return 'open';
+		let filter: ReportTodoFilter;
+		if (this.take('ALL')) filter = 'all';
+		else if (this.take('COMPLETED')) filter = 'completed';
+		else { this.expect('OPEN'); filter = 'open'; }
+		this.expect('TODOS');
+		return filter;
+	}
+
+	tripRadius(): number | undefined {
+		if (!this.take('WITHIN')) return undefined;
+		const radius = this.number();
+		this.take('KM');
+		if (!TRIP_STOP_RADII.some(km => km === radius)) throw new Error('Trip radius must be 1, 2, 5, 10, 25 or 50 km.');
+		return radius;
+	}
+}
+
+export function parseSmartReportQuery(source: string): SmartReportQuery {
+	if (source.length > MAX_REPORT_QUERY_LENGTH) throw new Error('The report query is too long.');
+	const statements: Statement[] = [];
+	let contents = false;
+	let hasTrip = false;
+	for (const [index, raw] of source.split(/\r?\n/).entries()) {
+		const text = raw.trim();
+		if (!text || text.startsWith('#') || text.startsWith('--')) continue;
+		const line = index + 1;
+		try {
+			const input = new QueryLine(tokenize(text));
+			if (input.take('TOC') || input.take('CONTENTS')) {
+				contents = !input.take('OFF');
+				if (contents) input.take('ON');
+			} else if (input.take('TRIP')) {
+				input.expect('STOPS');
+				if (hasTrip) throw new Error('Include TRIP STOPS once per report.');
+				hasTrip = true;
+				statements.push({ kind: 'trip', line, radius: input.tripRadius() });
+			} else {
+				const folders: Selector[] = [];
+				const root = input.take('ROOT');
+				const standaloneList = input.startsWith('LIST') || input.startsWith('LISTS');
+				if (standaloneList && !root) {
+					const lists = input.selector('LIST');
+					if (lists.kind === 'range') throw new Error('Put positional lists after a folder selector or ROOT.');
+					statements.push({ kind: 'selection', line, scope: 'all-lists', folders, lists, todos: input.todoFilter() });
+				} else {
+					if (!root) folders.push(input.selector('FOLDER'));
+					while (input.take('/')) folders.push(input.selector('FOLDER'));
+					const lists = input.take('|') ? input.selector('LIST') : { kind: 'all' } as const;
+					statements.push({ kind: 'selection', line, scope: root ? 'root' : 'folders', folders, lists, todos: input.todoFilter() });
+				}
+			}
+			if (!input.done) throw new Error('Unexpected text at the end of the statement.');
+		} catch (error) {
+			throw new Error(`Line ${line}: ${error instanceof Error ? error.message : 'Invalid query.'}`);
+		}
+	}
+	if (!statements.length) throw new Error('Add a folder, ROOT or TRIP STOPS to the report.');
+	return { contents, statements };
+}
+
+type SelectedFolder = { kind: 'folder'; folder: Folder | null; lists: { list: ListMeta; todos: ReportTodoFilter }[] };
+export type QueryReportSection = SelectedFolder | Extract<Statement, { kind: 'trip' }>;
+
+function select<T extends { id: string; name: string }>(values: T[], selector: Selector, entity: string): T[] {
+	switch (selector.kind) {
+		case 'all':
+		case 'descendants': return values;
+		case 'range': return values.slice(selector.first - 1, selector.last);
+		case 'last': return values.slice(-selector.count);
+		case 'id': return values.filter(value => value.id === selector.value);
+		case 'matching': return values.filter(value => value.name.toLowerCase().includes(selector.value.toLowerCase()));
+		case 'name': {
+			const matches = values.filter(value => value.name.toLowerCase() === selector.value.toLowerCase());
+			if (matches.length > 1) throw new Error(`${entity} "${selector.value}" is ambiguous. Use its ID or a more specific folder path.`);
+			return matches;
+		}
+	}
+}
+
+/** Folders and lists arrive with archived entries and dividers removed. */
+export function resolveSmartReportQuery(query: SmartReportQuery, folders: Folder[], lists: ListMeta[]) {
+	const orderedFolders = [...folders].sort((a, b) => a.order - b.order);
+	const orderedLists = [...lists].sort((a, b) => a.order - b.order);
+	const folderById = new Map(orderedFolders.map(folder => [folder.id, folder]));
+	const children = new Map<string | null, Folder[]>();
+	const listsByFolder = new Map<string | null, ListMeta[]>();
+	for (const folder of orderedFolders) {
+		const siblings = children.get(folder.parentId) ?? [];
+		siblings.push(folder);
+		children.set(folder.parentId, siblings);
+	}
+	for (const list of orderedLists) {
+		const id = list.folderId ?? null;
+		const siblings = listsByFolder.get(id) ?? [];
+		siblings.push(list);
+		listsByFolder.set(id, siblings);
+	}
+	function descendants(id: string | null): Folder[] {
+		const result: Folder[] = [];
+		const visited = new Set([id]);
+		const stack = [...(children.get(id) ?? [])].reverse();
+		while (stack.length) {
+			const folder = stack.pop()!;
+			if (visited.has(folder.id)) continue;
+			visited.add(folder.id);
+			result.push(folder);
+			const subfolders = children.get(folder.id) ?? [];
+			for (let index = subfolders.length - 1; index >= 0; index--) stack.push(subfolders[index]);
+		}
+		return result;
+	}
+
+	const sections: QueryReportSection[] = [];
+	const selectedFolders = new Map<string | null, SelectedFolder>();
+	const selectedLists = new Set<string>();
+	const messages: string[] = [];
+	for (const statement of query.statements) {
+		if (statement.kind === 'trip') { sections.push(statement); continue; }
+		try {
+			let matches: (Folder | null)[] = [null];
+			for (const [index, selector] of statement.folders.entries()) {
+				const found = new Map<string, Folder>();
+				for (const parent of matches) {
+					const id = parent?.id ?? null;
+					const scoped = index > 0 || statement.scope === 'root' || selector.kind === 'range' || selector.kind === 'last' || selector.kind === 'all';
+					const candidates = selector.kind === 'descendants' ? descendants(id)
+						: scoped ? (children.get(id) ?? []) : orderedFolders;
+					for (const candidate of select(candidates, selector, 'Folder')) found.set(candidate.id, candidate);
+				}
+				if (!found.size) throw new Error('No folders match this selector.');
+				matches = [...found.values()];
+			}
+			const matched = statement.scope === 'all-lists'
+				? select(orderedLists, statement.lists, 'List').map(list => ({ folder: folderById.get(list.folderId) ?? null, lists: [list] }))
+				: matches.map(folder => ({ folder, lists: select(listsByFolder.get(folder?.id ?? null) ?? [], statement.lists, 'List') }));
+			if (!matched.some(entry => entry.lists.length) && statement.lists.kind !== 'all') throw new Error('No lists match this selector.');
+			for (const result of matched) {
+				const id = result.folder?.id ?? null;
+				let group = selectedFolders.get(id);
+				if (!group) {
+					group = { kind: 'folder', folder: result.folder, lists: [] };
+					selectedFolders.set(id, group);
+					sections.push(group);
+				}
+				for (const list of result.lists) {
+					if (selectedLists.has(list.id)) continue;
+					selectedLists.add(list.id);
+					group.lists.push({ list, todos: statement.todos });
+				}
+			}
+		} catch (error) {
+			messages.push(`Line ${statement.line}: ${error instanceof Error ? error.message : 'Unable to select data.'}`);
+		}
+	}
+	return { sections, messages };
+}
+
+export function isSmartReportQuery(source: unknown): source is string {
+	if (typeof source !== 'string') return false;
+	try { parseSmartReportQuery(source); return true; } catch { return false; }
+}

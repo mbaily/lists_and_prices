@@ -45,7 +45,7 @@
 	import { createSearchMatcher, searchTerms, matchedTermIndexes, groupSearchResults, type SearchMode, type SearchGrouping, type SearchGroup } from '$lib/homeSearch';
 	import { getInsertionOrder } from '$lib/hierarchy';
 	import { DEFAULT_MARK_NAME, setDestinationMark } from '$lib/destinationMarks';
-	import { getSmartFolders, assignToReport, removeFromReport, deleteReport, showReportContents, setReportContents } from '$lib/smartFolders.svelte';
+	import { getSmartFolders, getReportQueries, assignToReport, removeFromReport, deleteReport, showReportContents, setReportContents } from '$lib/smartFolders.svelte';
 	import { buildReportContents, reportAnchor, type ReportContentsEntry } from '$lib/reportContents';
 	import { reportTodoCheckbox } from '$lib/reportTodoCheckbox';
 	import reportContentsCss from '$lib/reportContents.css?raw';
@@ -59,6 +59,7 @@
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import RowMenu from './RowMenu.svelte';
 	import InfoDialog from './InfoDialog.svelte';
+	import SmartReportQueryDialog from './SmartReportQueryDialog.svelte';
 	import FolderCheckboxesDialog from './FolderCheckboxesDialog.svelte';
 	import FolderDefaultItemsDialog from './FolderDefaultItemsDialog.svelte';
 	import SavedSearchesDialog from './SavedSearchesDialog.svelte';
@@ -210,7 +211,7 @@
 		if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLElement && e.target.isContentEditable)) return;
 		
 		// Or if a modal/overlay is open
-		if (showSettings || showFavouritesOrder || showNewFolder || showNewList || showReportsMenu || showSavedSearches || infoTarget || sfDialogFolder || checkboxesFolder || defaultItemsFolder || renamingId || markTarget) return;
+		if (showSettings || showFavouritesOrder || showNewFolder || showNewList || showReportsMenu || showSavedSearches || infoTarget || sfDialogFolder || queryEditor || checkboxesFolder || defaultItemsFolder || renamingId || markTarget) return;
 
 		// Modifier keys should not trigger a bind by themselves
 		if (['Control', 'Meta', 'Alt', 'Shift', 'CapsLock'].includes(e.key)) return;
@@ -1272,6 +1273,8 @@
 	let checkboxesFolder = $state<Folder | null>(null);
 	let defaultItemsFolder = $state<Folder | null>(null);
 	let sfNewName = $state('');
+	let sfAssignError = $state('');
+	let queryEditor = $state<{ name?: string; source?: string } | null>(null);
 	let sfSettingsDialog = $state<HTMLDialogElement>();
 	let sfSettingsName = $state('');
 	let sfShowContents = $state(false);
@@ -1279,7 +1282,24 @@
 	let showReportsMenu = $state(false);
 
 	function sfReportNames(): string[] {
-		return Object.keys(getSmartFolders()).sort();
+		return Object.keys(getSmartFolders()).filter(name => !getReportQueries().has(name)).sort();
+	}
+
+	function createAssignedReport(folderId: string) {
+		const name = sfNewName.trim();
+		if (!name || commitState.isHistorical) return;
+		if (getReportQueries().has(name)) {
+			sfAssignError = 'That name belongs to a query report.';
+			return;
+		}
+		assignToReport(folderId, name);
+		sfNewName = '';
+		sfAssignError = '';
+	}
+
+	function openQueryEditor(name?: string, source?: string) {
+		showReportsMenu = false;
+		queryEditor = { name, source };
 	}
 
 	function openReportSettings(reportName: string) {
@@ -1681,6 +1701,10 @@ ${bodyHtml}
 
 <svelte:window onkeydown={handleGlobalKeydown} />
 
+{#if queryEditor && !commitState.isHistorical}
+	<SmartReportQueryDialog initialName={queryEditor.name} initialQuery={queryEditor.source} onClose={() => queryEditor = null} />
+{/if}
+
 {#if showNearby}
 	<NearbyErrandsScreen onBack={() => { clearNearbyReturnSnapshot(); showNearby = false; }} onOpenList={openFromNearby} onOpenItem={openFromNearby} />
 {:else if openSheetId}
@@ -1830,6 +1854,16 @@ ${bodyHtml}
 								<span class="split-right-zone" aria-hidden="true">📤</span>
 							</button>
 							<a class="reports-item reports-link" href={appUrl('/trip-stops-report')} target="_blank" rel="noopener noreferrer" onclick={() => showReportsMenu = false}>Trip Stops</a>
+							{#if getReportQueries().size > 0 || !commitState.isHistorical}
+								<div class="reports-header">Query Reports</div>
+								{#if !commitState.isHistorical}<button type="button" class="reports-item" onclick={() => openQueryEditor()}>New query report</button>{/if}
+								{#each [...getReportQueries()].sort(([a], [b]) => a.localeCompare(b)) as [name, source] (name)}
+									<div class="query-report-row">
+										<a class="reports-item reports-link" href={appUrl(`/report/${encodeURIComponent(name)}`)} target="_blank" rel="noopener noreferrer" onclick={() => showReportsMenu = false}>{name}</a>
+										{#if !commitState.isHistorical}<button type="button" class="sf-settings-btn" aria-label={`Edit query for ${name}`} title="Edit query" onclick={() => openQueryEditor(name, source)}>⚙</button>{/if}
+									</div>
+								{/each}
+							{/if}
 
 							{#if sfReportNames().length > 0}
 								<div class="reports-header">Smart Folders</div>
@@ -2184,7 +2218,7 @@ ${bodyHtml}
 							{ label: '📋 Default Items', action: () => { if (!commitState.isHistorical) defaultItemsFolder = folder; } },
 							{ label: folder.localNav ? '🌐 Global navigation' : '📂 Local navigation', action: () => { if (!commitState.isHistorical) updateFolder(folder.id, { localNav: !folder.localNav }); } },
 						]},
-						{ label: '📋 Smart Folder', action: () => { if (!commitState.isHistorical) { sfDialogFolder = folder; sfNewName = ''; } } },
+						{ label: '📋 Smart Folder', action: () => { if (!commitState.isHistorical) { sfDialogFolder = folder; sfNewName = ''; sfAssignError = ''; } } },
 						{ label: folder.archived ? '📤 Unarchive' : '📥 Archive', action: () => { if (!commitState.isHistorical) { folder.archived ? unarchiveFolder(folder.id) : archiveFolder(folder.id); } } },
 						{ label: '🔗 Tag as Link', action: () => writeClipboard(`[[folder:${folder.id}]]`) },
 						...(hasTag && taggedFolderId !== folder.id
@@ -2370,14 +2404,15 @@ ${bodyHtml}
 							class="sf-input"
 							bind:value={sfNewName}
 							placeholder="Report name…"
-							onkeydown={(e) => { if (!commitState.isHistorical && e.key === 'Enter' && sfNewName.trim()) { assignToReport(fid, sfNewName.trim()); sfNewName = ''; } }}
+							onkeydown={(e) => { if (e.key === 'Enter') createAssignedReport(fid); }}
 						/>
 						<button
 							class="sf-add-btn"
-							onclick={() => { if (!commitState.isHistorical && sfNewName.trim()) { assignToReport(fid, sfNewName.trim()); sfNewName = ''; } }}
+							onclick={() => createAssignedReport(fid)}
 							disabled={!sfNewName.trim()}
 						>Add</button>
 					</div>
+					{#if sfAssignError}<p role="alert">{sfAssignError}</p>{/if}
 					<button class="sf-close" onclick={() => sfDialogFolder = null}>Done</button>
 				</div>
 			</div>
@@ -2412,6 +2447,7 @@ ${bodyHtml}
 			{@const d = infoTarget.data}
 			<InfoDialog
 				title={d.name}
+				entityId={d.id}
 				rows={infoTarget.kind === 'folder'
 					? [
 						{ label: 'Type', value: 'Folder' },
@@ -3241,8 +3277,9 @@ ${bodyHtml}
 		border-radius: 12px;
 		box-shadow: 0 4px 24px rgba(0,0,0,0.18);
 		min-width: 180px;
+		max-height: calc(100dvh - 64px);
 		z-index: 90;
-		overflow: hidden;
+		overflow-y: auto;
 	}
 	.reports-header {
 		padding: 0.55rem 1rem 0.35rem;
@@ -3268,6 +3305,8 @@ ${bodyHtml}
 	.reports-item:last-child { border-bottom: none; }
 	.reports-item:hover { background: var(--bg2); }
 	.reports-link { text-decoration: none; }
+	.query-report-row { display: flex; align-items: center; border-bottom: 1px solid var(--border); padding-inline-end: 0.3rem; }
+	.query-report-row .reports-item { min-width: 0; overflow-wrap: anywhere; border-bottom: 0; }
 	.reports-item-split {
 		display: flex;
 		align-items: center;

@@ -2,14 +2,22 @@
 	let {
 		title,
 		rows,
+		entityId,
 		onClose
 	}: {
 		title: string;
 		rows: { label: string; value: string }[];
+		entityId?: string;
 		onClose: () => void;
 	} = $props();
 
 	let backdropEl: HTMLDivElement | null = null;
+	let copyStatus = $state('Copy ID');
+
+	async function copyId(id: string) {
+		try { await navigator.clipboard.writeText(id); copyStatus = 'Copied'; }
+		catch { copyStatus = 'Select the ID to copy'; }
+	}
 
 	import { onMount } from 'svelte';
 	onMount(() => {
@@ -36,6 +44,12 @@
 					<dd>{row.value}</dd>
 				</div>
 			{/each}
+			{#if entityId}
+				<div class="info-row">
+					<dt>Entity ID</dt>
+					<dd><code>{entityId}</code><button class="copy-id" onclick={() => copyId(entityId)}>{copyStatus}</button></dd>
+				</div>
+			{/if}
 		</dl>
 		<button class="close-btn" onclick={onClose}>Close</button>
 	</div>
@@ -80,6 +94,7 @@
 	.info-row:last-child { border-bottom: none; }
 	dt { color: var(--text2); flex-shrink: 0; }
 	dd { margin: 0; text-align: right; color: var(--text); word-break: break-word; }
+	.copy-id { display: block; margin: 0.35rem 0 0 auto; cursor: pointer; }
 	.close-btn {
 		width: 100%;
 		padding: 0.7rem;

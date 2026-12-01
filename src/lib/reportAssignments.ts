@@ -8,6 +8,10 @@ export function reportTablesOfContents(doc: Y.Doc): Y.Map<boolean> {
 	return doc.getMap<boolean>(REPORT_TABLES_OF_CONTENTS);
 }
 
+export function reportQueries(doc: Y.Doc): Y.Map<string> {
+	return doc.getMap<string>('smart-report-queries');
+}
+
 /** A flat key per (report, folder) avoids both whole-array overwrites and
  * concurrent creation of competing nested maps. False values are tombstones. */
 export function readReportAssignments(doc: Y.Doc): ReportAssignments {
