@@ -135,10 +135,10 @@ test('icon notation parses alongside regular includes and leaves unknown options
 test('wrapped bills surface loading, errors, empty sections and formatted entries', () => {
 	const app = createApp();
 	try {
-		const { billLine } = app.load('src/lib/billsInclude.ts');
+		const { billLine, billSectionRows } = app.load('src/lib/billsInclude.ts');
 		const source = componentFunctions('src/lib/components/BillsInclude.svelte', ['sectionView'])
 			.replace('export function ', 'function ');
-		const state = { loading: true, error: '', data: null, billLine };
+		const state = { loading: true, error: '', data: null, billLine, billSectionRows };
 		const sectionView = new Function('state', `with (state) { ${transpile(source)}; return sectionView; }`)(state);
 		assert.deepEqual(sectionView('upcoming'), { status: 'loading' });
 		state.loading = false;
@@ -152,8 +152,10 @@ test('wrapped bills surface loading, errors, empty sections and formatted entrie
 		assert.deepEqual(sectionView('upcoming'), { status: 'error', message: 'Invalid bills response.' });
 		state.data.upcoming.pop();
 		assert.deepEqual(sectionView('upcoming'), { status: 'ready', entries: ['Power, $25.00'] });
-		state.data.overdue = [{ name: 'Exetel', effective_amount: 30, currency_symbol: '$', next_due_date: '2026-11-01' }];
-		assert.deepEqual(sectionView('upcoming'), { status: 'ready', entries: ['Exetel, $30.00, due 2026-11-01', 'Power, $25.00'] });
+		state.data.due_today = [{ name: 'Exetel', effective_amount: 30, currency_symbol: '$', next_due_date: '2026-11-02' }];
+		assert.deepEqual(sectionView('upcoming'), { status: 'ready', entries: ['Exetel, $30.00, due 2026-11-02', 'Power, $25.00'] });
+		state.data.overdue = [{ name: 'Water', effective_amount: 40, currency_symbol: '$', next_due_date: '2026-11-01' }];
+		assert.deepEqual(sectionView('upcoming'), { status: 'ready', entries: ['Water, $40.00, due 2026-11-01', 'Exetel, $30.00, due 2026-11-02', 'Power, $25.00'] });
 	} finally {
 		app.dispose();
 	}

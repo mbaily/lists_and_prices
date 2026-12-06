@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { deepStrictEqual, strictEqual } from 'node:assert';
-import { findBillSections, billLine } from '../src/lib/billsInclude';
+import { findBillSections, billSectionRows, billLine } from '../src/lib/billsInclude';
 
 test('selects only known, distinct bill sections alongside ordinary references', () => {
 	deepStrictEqual(findBillSections('[[bills:upcoming]] [[item:123]] [[bills:DUE_TODAY]] [[bills:upcoming]] [[bills:unknown]]'), ['upcoming', 'due_today']);
@@ -24,4 +24,22 @@ test('formats bill, payment and budget API fields', () => {
 	strictEqual(billLine({ currency: 'AUD', amount: 100, currency_symbol: '$' }, 'monthly_estimates'), 'AUD, $100.00');
 	strictEqual(billLine({ name: 'Rent', next_due_date: '2026-11-02' }, 'upcoming'), 'Rent, due 2026-11-02');
 	strictEqual(billLine({ name: 'Rent' }, 'upcoming'), 'Rent');
+});
+
+test('combines overdue and due_today into upcoming without duplicating separately displayed sections', () => {
+	const data = {
+		overdue: [{ name: 'Water' }],
+		due_today: [{ name: 'Exetel' }],
+		upcoming: [{ name: 'Power' }]
+	};
+	deepStrictEqual(billSectionRows(data, 'upcoming'), [{ name: 'Water' }, { name: 'Exetel' }, { name: 'Power' }]);
+	deepStrictEqual(billSectionRows(data, 'due_today'), [{ name: 'Water' }, { name: 'Exetel' }]);
+	deepStrictEqual(billSectionRows(data, 'overdue'), [{ name: 'Water' }]);
+	deepStrictEqual(billSectionRows(data, 'upcoming', ['overdue', 'upcoming']), [{ name: 'Exetel' }, { name: 'Power' }]);
+	deepStrictEqual(billSectionRows(data, 'upcoming', ['due_today', 'upcoming']), [{ name: 'Power' }]);
+	deepStrictEqual(billSectionRows(data, 'due_today', ['due_today', 'upcoming']), [{ name: 'Water' }, { name: 'Exetel' }]);
+	deepStrictEqual(billSectionRows(data, 'upcoming', ['overdue', 'due_today', 'upcoming']), [{ name: 'Power' }]);
+	deepStrictEqual(billSectionRows(data, 'due_today', ['overdue', 'due_today']), [{ name: 'Exetel' }]);
+	strictEqual(billSectionRows({ due_today: [{ name: 'Exetel' }] }, 'upcoming'), null);
+	strictEqual(billSectionRows(null, 'upcoming'), null);
 });

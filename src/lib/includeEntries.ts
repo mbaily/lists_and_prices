@@ -1,4 +1,4 @@
-import { billLine, type BillSection } from './billsInclude';
+import { billLine, billSectionRows, type BillSection } from './billsInclude';
 import { calendarLine, calendarOccurrenceLabel, calendarSectionRows, type CalendarOccurrence, type CalendarSection } from './calendarInclude';
 
 export type IncludeEntry = { id: string; name: string };
@@ -19,9 +19,9 @@ export function calendarIncludeEntries(occurrences: CalendarOccurrence[], sectio
 /** Paid, inactive and budget-summary sections are informational, rather than open errands. */
 export function billIncludeEntries(data: Record<string, unknown>, section: BillSection): IncludeEntry[] {
 	if (['covered_early', 'recent_payments', 'monthly_estimates', 'inactive_bills'].includes(section)) return [];
-	if (!Array.isArray(data[section])) return [];
-	const overdue = (section === 'upcoming' || section === 'due_today') && Array.isArray(data.overdue) ? data.overdue : [];
-	return [...overdue, ...data[section]].flatMap((row: unknown) => {
+	const rows = billSectionRows(data, section);
+	if (!rows) return [];
+	return rows.flatMap((row: unknown) => {
 		if (!row || typeof row !== 'object' || Array.isArray(row)) return [];
 		const bill = row as Record<string, unknown>;
 		if (!Number.isSafeInteger(bill.id) || bill.is_active === false) return [];

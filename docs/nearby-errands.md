@@ -26,7 +26,8 @@ inheritance, location-free, distance, pause and dismiss rules as native items.
 For example, `#errands` is eligible only if registered at a location or added to
 **Location-free errand hashtags**; the built-in singular `#errand` is eligible by default.
 The configured inclusion sections determine which rows are considered, including
-late important calendar events and overdue bills shown with upcoming/due-today sections.
+late important calendar events, overdue bills shown with due-today/upcoming
+sections, and due-today bills shown with upcoming.
 Completed calendar occurrences, paid/covered bills, inactive bills and budget
 summaries do not contribute active errands. Checked source todos, headings and
 archived lists/folders do not contribute inclusions. Duplicate references to the

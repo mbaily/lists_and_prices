@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { base } from '$app/paths';
-	import { billSections, billLine, type BillSection } from '$lib/billsInclude';
+	import { billSections, billSectionRows, billLine, type BillSection } from '$lib/billsInclude';
 	import { simpleTodoApiUrl } from '$lib/simpleTodo';
 	import type { IncludeView } from '$lib/includeView';
 	import { billIncludeEntries } from '$lib/includeEntries';
@@ -26,12 +26,8 @@
 	export function sectionView(section: BillSection): IncludeView<string> {
 		if (loading) return { status: 'loading' };
 		if (error) return { status: 'error', message: error };
-		const rows: unknown = data?.[section];
-		if (!Array.isArray(rows)) return { status: 'unavailable' };
-		const overdueRows: unknown[] = (section === 'upcoming' || section === 'due_today') && Array.isArray(data?.overdue)
-			? (data.overdue as unknown[])
-			: [];
-		const combined = [...overdueRows, ...rows];
+		const combined = billSectionRows(data, section);
+		if (!combined) return { status: 'unavailable' };
 		if (!combined.every((row: unknown) => row && typeof row === 'object' && !Array.isArray(row))) {
 			return { status: 'error', message: 'Invalid bills response.' };
 		}
@@ -93,7 +89,14 @@
 	$effect(() => {
 		const selected = [...sections];
 		void fetchBills(selected, false);
-		return () => controller?.abort();
+		let timer: ReturnType<typeof setTimeout>;
+		function scheduleMidnight() {
+			const current = new Date();
+			const midnight = new Date(current.getFullYear(), current.getMonth(), current.getDate() + 1);
+			timer = setTimeout(() => { void fetchBills(selected, true); scheduleMidnight(); }, midnight.getTime() - current.getTime() + 100);
+		}
+		scheduleMidnight();
+		return () => { controller?.abort(); clearTimeout(timer); };
 	});
 </script>
 {#if displaySections.length}
@@ -102,11 +105,9 @@
 	{:else if error}<p>{error} <button onclick={refresh}>Retry</button></p>
 	{:else if data}
 		{#each displaySections as section}
-			{@const overdueRows = (section === 'upcoming' || section === 'due_today') && !displaySections.includes('overdue') && Array.isArray(data?.overdue) ? (data.overdue as unknown[]) : []}
-			{@const sectionRows = Array.isArray(data[section]) ? (data[section] as unknown[]) : []}
-			{@const allRows = [...overdueRows, ...sectionRows]}
+			{@const allRows = billSectionRows(data, section, displaySections)}
 			<section aria-label={billSections[section]}>
-				{#if !Array.isArray(data[section])}<p>Section unavailable.</p>
+				{#if !allRows}<p>Section unavailable.</p>
 				{:else if allRows.length === 0}<p>No entries.</p>
 				{:else}<ul>{#each allRows as row}{#if row && typeof row === 'object' && !Array.isArray(row)}<li><IncludeText text={billLine(row as Record<string, unknown>, section)} {onTagClick} /></li>{/if}{/each}</ul>{/if}
 			</section>

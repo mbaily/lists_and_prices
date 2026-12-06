@@ -42,9 +42,10 @@ test('included calendar titles and bill names enter existing matching rules with
         const calendar = [occurrence(1, 'Collect parcel #errand'), occurrence(2, 'Buy milk #WOOLIES'),
             occurrence(3, 'Unregistered #errands'), occurrence(4, 'Ordinary #urgent')];
         const bills = { overdue: [{ id: 1, name: 'Pay cash #bank', next_due_date: '2026-11-01' }],
+            due_today: [{ id: 3, name: 'Exetel #bank', next_due_date: '2026-11-12', effective_amount: 30 }],
             upcoming: [{ id: 2, name: 'Pay shop #woolworths', next_due_date: '2026-11-15', effective_amount: 10 }] };
         let errands = collect(calendar, bills);
-        assert.equal(errands.length, 4);
+        assert.equal(errands.length, 5);
         assert.ok(errands.every(errand => errand.list.id === list && errand.inclusion.sourceItemId === source && errand.item.note));
         assert.deepEqual(app.data.readAllItems(), before);
         const nearby = app.load('src/lib/nearbyErrands.ts');
@@ -52,11 +53,11 @@ test('included calendar titles and bill names enter existing matching rules with
         const distant = { ...shop, latitude: -38.5 };
         assert.deepEqual(nearby.nearbyStops([distant], shop, 1, errands), []);
         assert.equal(nearby.nearbyStops([distant], null, 1, errands)[0].errands.length, 2);
-        assert.equal(app.load('src/lib/nearbyPills.ts').nearbyTaskPills([], errands).length, 2);
+        assert.equal(app.load('src/lib/nearbyPills.ts').nearbyTaskPills([], errands).length, 3);
         app.data.setLocationOptionalTag('errands', true);
         errands = collect(calendar, bills);
-        assert.equal(errands.length, 5);
-        assert.equal(app.load('src/lib/nearbyPills.ts').nearbyTaskPills([], errands).length, 3);
+        assert.equal(errands.length, 6);
+        assert.equal(app.load('src/lib/nearbyPills.ts').nearbyTaskPills([], errands).length, 4);
     } finally { app.dispose(); }
 });
 

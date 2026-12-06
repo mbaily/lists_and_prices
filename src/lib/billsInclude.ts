@@ -16,6 +16,20 @@ export function findBillSections(text: string, includeWrapped = true): BillSecti
 	return found;
 }
 
+export function billSectionRows(
+	data: Record<string, unknown> | null,
+	section: BillSection,
+	displayedSections: readonly BillSection[] = []
+): unknown[] | null {
+	const rows = data?.[section];
+	if (!Array.isArray(rows)) return null;
+	const includeDueToday = section === 'upcoming' && !displayedSections.includes('due_today');
+	const includeOverdue = (section === 'due_today' || includeDueToday) && !displayedSections.includes('overdue');
+	const overdueRows = includeOverdue && Array.isArray(data?.overdue) ? data.overdue : [];
+	const dueTodayRows = includeDueToday && Array.isArray(data?.due_today) ? data.due_today : [];
+	return [...overdueRows, ...dueTodayRows, ...rows];
+}
+
 export function billLine(row: Record<string, unknown>, section: BillSection): string {
 	const name = String(row.name ?? row.bill_name ?? row.currency ?? 'Bill');
 	const amount = section === 'recent_payments' ? row.amount_paid : section === 'monthly_estimates' ? row.amount : row.effective_amount;
