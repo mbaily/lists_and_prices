@@ -1760,6 +1760,7 @@ export interface BackupFile {
 	hotSuburbIds?: string[];
 	nearbyPreviewLimit?: number;
 	nearbyRecentlyModifiedFirst?: boolean;
+	nearbyDontGroupTasks?: boolean;
 	nearbyChecklist?: Record<string, NearbyChecklistState>;
 	pausedErrandTags?: string[];
 	pausedErrandItemIds?: string[];
@@ -1803,6 +1804,7 @@ export function exportBackup(): BackupFile {
 		hotSuburbIds: readHotSuburbIds(),
 		nearbyPreviewLimit: readNearbyPreviewLimit(),
 		nearbyRecentlyModifiedFirst: readNearbyRecentlyModifiedFirst(),
+		nearbyDontGroupTasks: readNearbyDontGroupTasks(),
 		nearbyChecklist: readNearbyChecklist(),
 		pausedErrandTags: readPausedErrandTags(),
 		pausedErrandItemIds: readPausedErrandItemIds(),
@@ -1819,7 +1821,7 @@ export function exportBackup(): BackupFile {
 export function validateBackup(value: unknown): asserts value is BackupFile {
 	if (!isRecord(value)) throw new Error('Invalid backup: expected a JSON object.');
 	if (value.version !== 1 && value.version !== 2) throw new Error(`Unsupported backup version: ${String(value.version)}. Update the app if this file came from a newer release.`);
-	const fields = new Set(['version', 'exported', 'folders', 'lists', 'items', 'sheets', 'smartFolders', 'smartReportTableOfContents', 'smartReportQueries', 'favouriteFolders', 'listFolders', 'customLocations', 'locationOptionalTags', 'startingLocation', 'nearbyLocationFilterEnabled', 'hotSuburbIds', 'nearbyPreviewLimit', 'nearbyRecentlyModifiedFirst', 'nearbyChecklist', 'pausedErrandTags', 'pausedErrandItemIds', 'nearbyDay', 'errandPlaces', 'errandPlaceHistory', 'savedSearches']);
+	const fields = new Set(['version', 'exported', 'folders', 'lists', 'items', 'sheets', 'smartFolders', 'smartReportTableOfContents', 'smartReportQueries', 'favouriteFolders', 'listFolders', 'customLocations', 'locationOptionalTags', 'startingLocation', 'nearbyLocationFilterEnabled', 'hotSuburbIds', 'nearbyPreviewLimit', 'nearbyRecentlyModifiedFirst', 'nearbyDontGroupTasks', 'nearbyChecklist', 'pausedErrandTags', 'pausedErrandItemIds', 'nearbyDay', 'errandPlaces', 'errandPlaceHistory', 'savedSearches']);
 	for (const key of Object.keys(value)) if (!fields.has(key)) throw new Error(`Unrecognized backup section: ${key}. This backup may require a newer app.`);
 	if (value.exported !== undefined && (typeof value.exported !== 'string' || !Number.isFinite(Date.parse(value.exported)))) throw new Error('Invalid backup export date.');
 	const backup = value as unknown as BackupFile;
@@ -1844,6 +1846,7 @@ export function validateBackup(value: unknown): asserts value is BackupFile {
 	if (backup.hotSuburbIds !== undefined && !isHotSuburbIds(backup.hotSuburbIds)) throw new Error('Invalid hot suburbs.');
 	if (backup.nearbyPreviewLimit !== undefined && !isNearbyPreviewLimit(backup.nearbyPreviewLimit)) throw new Error('Invalid nearby preview limit.');
 	if (backup.nearbyRecentlyModifiedFirst !== undefined && typeof backup.nearbyRecentlyModifiedFirst !== 'boolean') throw new Error('Invalid nearby recently modified order.');
+	if (backup.nearbyDontGroupTasks !== undefined && typeof backup.nearbyDontGroupTasks !== 'boolean') throw new Error('Invalid nearby task grouping setting.');
 	if (backup.nearbyChecklist !== undefined && (!backup.nearbyChecklist || typeof backup.nearbyChecklist !== 'object' || Array.isArray(backup.nearbyChecklist) || Object.entries(backup.nearbyChecklist).some(([id, state]) => !id || !isNearbyChecklistState(state)))) throw new Error('Invalid nearby checklist.');
 	if (backup.customLocations?.some(location => !location.id.startsWith('custom-'))) throw new Error('Custom location ids must start with custom-.');
 	if (backup.smartFolders !== undefined && !isRecord(backup.smartFolders)) throw new Error('Invalid reports.');
@@ -1981,6 +1984,8 @@ export function importBackup(backup: BackupFile, mode: 'replace' | 'merge'): voi
 		else if (mode === 'replace') preferences.delete('preview-limit');
 		if (backup.nearbyRecentlyModifiedFirst !== undefined) preferences.set('recently-modified-first', backup.nearbyRecentlyModifiedFirst);
 		else if (mode === 'replace') preferences.delete('recently-modified-first');
+		if (backup.nearbyDontGroupTasks !== undefined) preferences.set('dont-group-tasks', backup.nearbyDontGroupTasks);
+		else if (mode === 'replace') preferences.delete('dont-group-tasks');
 		const checklist = doc.getMap<NearbyChecklistState>('nearby-checklist');
 		if (mode === 'replace') checklist.clear();
 		for (const [id, state] of Object.entries(backup.nearbyChecklist ?? {})) checklist.set(id, { ...state });
@@ -2527,6 +2532,16 @@ export function readNearbyRecentlyModifiedFirst(): boolean {
 export function saveNearbyRecentlyModifiedFirst(enabled: boolean): void {
 	if (typeof enabled !== 'boolean') throw new Error('Invalid nearby recently modified order.');
 	getMutableDoc().getMap('nearby-preferences').set('recently-modified-first', enabled);
+}
+
+/** Defaults to true (tasks inheriting list hashtags appear individually rather than grouped under their parent list). */
+export function readNearbyDontGroupTasks(): boolean {
+	return getDoc().getMap('nearby-preferences').get('dont-group-tasks') !== false;
+}
+
+export function saveNearbyDontGroupTasks(enabled: boolean): void {
+	if (typeof enabled !== 'boolean') throw new Error('Invalid nearby task grouping setting.');
+	getMutableDoc().getMap('nearby-preferences').set('dont-group-tasks', enabled);
 }
 // ─── Spreadsheets ─────────────────────────────────────────────────────────────
 

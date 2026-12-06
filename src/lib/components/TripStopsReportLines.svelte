@@ -1,11 +1,18 @@
 <script lang="ts">
 	import { appUrl } from '$lib/urls';
+	import { docState } from '$lib/yjsStore.svelte';
+	import { readNearbyDontGroupTasks } from '$lib/data';
 	import type { DayPlan } from '$lib/dayStops';
 	import { TRIP_STOPS_EMPTY_MESSAGE, tripStopsReportLines } from '$lib/tripStopsReport';
 	import '$lib/tripStopsReport.css';
 
-	let { plan, loading, errors }: { plan: DayPlan; loading: boolean; errors: string[] } = $props();
-	const rows = $derived(tripStopsReportLines(plan));
+	let { plan, loading, errors, groupInherited }: { plan: DayPlan; loading: boolean; errors: string[]; groupInherited?: boolean } = $props();
+	const effectiveGroupInherited = $derived.by(() => {
+		if (groupInherited !== undefined) return groupInherited;
+		void docState.version;
+		return !readNearbyDontGroupTasks();
+	});
+	const rows = $derived(tripStopsReportLines(plan, effectiveGroupInherited));
 </script>
 
 {#if loading}<p role="status">Loading included errands…</p>{/if}

@@ -2,16 +2,17 @@ import type { Errand } from './nearbyErrands';
 import type { ListMeta } from './data';
 import { extractTags } from './tags';
 
-/** Only tasks using inherited tags share their parent list's errand. */
-export function errandGroupId(errand: Errand): string {
+/** Only tasks using inherited tags share their parent list's errand, unless grouping is disabled. */
+export function errandGroupId(errand: Errand, groupInherited = true): string {
+    if (!groupInherited) return `item:${errand.item.id}`;
     const inheritsListTags = errand.inheritsListTags ?? !extractTags(errand.item.name).length;
     return inheritsListTags ? `list:${errand.list.id}` : `item:${errand.item.id}`;
 }
 
-export function groupErrands<T extends { errand: Errand }>(rows: readonly T[]): { id: string; list: ListMeta; rows: T[] }[] {
+export function groupErrands<T extends { errand: Errand }>(rows: readonly T[], groupInherited = true): { id: string; list: ListMeta; rows: T[] }[] {
     const groups = new Map<string, { id: string; list: ListMeta; rows: T[] }>();
     for (const row of rows) {
-        const id = errandGroupId(row.errand);
+        const id = errandGroupId(row.errand, groupInherited);
         let group = groups.get(id);
         if (!group) {
             group = { id, list: row.errand.list, rows: [] };

@@ -25,7 +25,8 @@ test('buildNearbyIndex orders sections top-to-bottom and includes optional secti
             { id: 'tasks', label: 'Tasks (4)' },
             { id: 'locations', label: 'Locations (1)' },
             { id: 'location-free', label: 'Location-free (2)' },
-            { id: 'hashtags', label: 'Hashtags' }
+            { id: 'hashtags', label: 'Hashtags' },
+            { id: 'settings', label: 'Settings' }
         ]);
 
         const full = buildNearbyIndex({
@@ -40,7 +41,7 @@ test('buildNearbyIndex orders sections top-to-bottom and includes optional secti
         });
         assert.deepEqual(full.map(item => item.id), [
             'nearby', 'filter', 'choose-place', 'trip-stops', 'tasks',
-            'paused', 'alternatives', 'locations', 'location-free', 'hashtags'
+            'paused', 'alternatives', 'locations', 'location-free', 'hashtags', 'settings'
         ]);
         assert.equal(full[2].label, 'Choose place (3)');
         assert.equal(full[5].label, 'Paused (2)');
@@ -60,7 +61,7 @@ test('activeNearbySection tracks scroll position and picks the last section at t
         assert.equal(activeNearbySection(items, { nearby: 0, filter: 120, 'choose-place': 300, 'trip-stops': 280 }, false), 'nearby');
         assert.equal(activeNearbySection(items, { nearby: -200, filter: -40, 'choose-place': 20, 'trip-stops': 180, tasks: 500 }, false), 'choose-place');
         assert.equal(activeNearbySection(items, { nearby: -600, filter: -450, 'choose-place': -300, 'trip-stops': -150, tasks: 10 }, false), 'tasks');
-        assert.equal(activeNearbySection(items, { nearby: -900, hashtags: 400 }, true), 'hashtags');
+        assert.equal(activeNearbySection(items, { nearby: -900, hashtags: 400, settings: 500 }, true), 'settings');
     } finally {
         app.dispose();
     }
@@ -94,12 +95,14 @@ test('jumpToSection, editLocation and selectTag auto-open sections and jump imme
         locationNameInput: { focus: (opts) => focused.push(opts) },
         locationFreeSectionEl: makeEl(1400),
         availableTagsSectionEl: makeEl(1600),
+        settingsSectionEl: makeEl(1800),
         tagLocationsPanel: makeEl(1680),
         showPaused: false,
         showAlternatives: false,
         showLocations: false,
         showLocationFree: false,
         showAvailableTags: false,
+        showSettings: false,
         activeSection: 'nearby',
         highlightedTarget: null,
         highlightTimer: null,
@@ -126,6 +129,13 @@ test('jumpToSection, editLocation and selectTag auto-open sections and jump imme
     await handlers.jumpToSection('location-free');
     assert.equal(state.showLocationFree, true);
     assert.equal(state.activeSection, 'location-free');
+
+    const beforeSettingsScroll = state.mainEl.scrollTop;
+    await handlers.jumpToSection('settings');
+    assert.equal(state.showSettings, true);
+    assert.equal(state.activeSection, 'settings');
+    assert.equal(state.highlightedTarget, 'settings');
+    assert.equal(state.mainEl.scrollTop, 1800 - 100 + beforeSettingsScroll - 8);
 
     await handlers.editLocation({ id: 'custom-1', name: 'Local Shop', address: '1 Main St', tags: ['shop'], latitude: -37.8, longitude: 144.9, startingPoint: true });
     assert.equal(state.editingId, 'custom-1');

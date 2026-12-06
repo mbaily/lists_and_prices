@@ -8,7 +8,8 @@ export type NearbySectionId =
     | 'alternatives'
     | 'locations'
     | 'location-free'
-    | 'hashtags';
+    | 'hashtags'
+    | 'settings';
 
 export interface NearbyIndexItem {
     id: NearbySectionId;
@@ -40,6 +41,7 @@ export function buildNearbyIndex(counts: NearbyIndexCounts): NearbyIndexItem[] {
     items.push({ id: 'locations', label: `Locations (${counts.locations})` });
     items.push({ id: 'location-free', label: `Location-free (${counts.locationFree})` });
     items.push({ id: 'hashtags', label: 'Hashtags' });
+    items.push({ id: 'settings', label: 'Settings' });
     return items;
 }
 
@@ -72,6 +74,7 @@ export interface NearbyReturnSnapshot {
         locations: boolean;
         locationFree: boolean;
         availableTags: boolean;
+        settings?: boolean;
     };
 }
 

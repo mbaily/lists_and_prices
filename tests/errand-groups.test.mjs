@@ -200,3 +200,63 @@ test('stop pills keep hashtags while stripping refs, URLs and line breaks, de-du
     assert.deepEqual(stopErrandNames([]), []);
     assert.deepEqual(stopPillErrands([]), []);
 });
+
+test('dont-group-tasks defaults to true, syncs, survives backups and keeps inherited tasks separate across pills, groups and trip stops reports', () => {
+    const a = createApp(), b = createApp();
+    try {
+        assert.equal(a.data.readNearbyDontGroupTasks(), true, 'ungrouped mode is on by default');
+        const folder = a.data.createFolder('Errands', null);
+        const list = a.data.createList('13/11/26, 10:32 #errand', folder, 'plain');
+        const nordli = a.data.createItem(list, 'Nordli - 2 items pickup from #richmond');
+        const tarp = a.data.createItem(list, 'Polytuf 3.0 x 3.6m Heavy Duty Tarpaulin $40 #bunnings');
+        const nearby = a.load('src/lib/nearbyErrands.ts');
+        const { nearbyListPills } = a.load('src/lib/nearbyPills.ts');
+        const { groupErrands } = a.load('src/lib/errandGroups.ts');
+        const { tripStopsReportLines } = a.load('src/lib/tripStopsReport.ts');
+        const errands = nearby.collectErrands(a.data.readAllItems(), a.data.readLists(), a.data.readFolders(), false, []);
+
+        // Ungrouped (default setting ON -> groupInherited = false): each inherited task gets its own pill, group and report count.
+        const ungroupedPills = nearbyListPills([], errands, 3, false, !a.data.readNearbyDontGroupTasks());
+        assert.deepEqual(ungroupedPills.map(pill => pill.id), [`item:${nordli}`, `item:${tarp}`]);
+        assert.deepEqual(ungroupedPills.map(pill => pill.name), [
+            'Nordli - 2 items pickup from #richmond',
+            'Polytuf 3.0 x 3.6m Heavy Duty Tarpaulin $40 #bunnings'
+        ]);
+        assert.deepEqual(groupErrands(errands.map(errand => ({ errand })), false).map(group => group.id), [`item:${nordli}`, `item:${tarp}`]);
+        const reportPlan = { stops: [{ key: 'place:bunnings', name: 'Bunnings', location: null, distanceKm: null, errands, returnVisit: false, added: false }], needsPlace: [], unavailable: [] };
+        assert.equal(tripStopsReportLines(reportPlan, false)[0].count, 2);
+        assert.equal(tripStopsReportLines(reportPlan, true)[0].count, 1);
+
+        // Turning the setting off syncs across peers, groups inherited tasks again, and survives backup/restore.
+        a.data.saveNearbyDontGroupTasks(false);
+        merge(a.doc, b.doc);
+        assert.equal(b.data.readNearbyDontGroupTasks(), false);
+        const groupedPills = nearbyListPills([], errands, 3, false, !a.data.readNearbyDontGroupTasks());
+        assert.deepEqual(groupedPills.map(pill => pill.id), [`list:${list}`]);
+
+        const backup = JSON.parse(JSON.stringify(a.data.exportBackup()));
+        assert.equal(backup.nearbyDontGroupTasks, false);
+        a.store.getUndoManager().clear();
+        a.data.saveNearbyDontGroupTasks(true);
+        a.store.undoLastAction();
+        assert.equal(a.data.readNearbyDontGroupTasks(), false);
+        a.store.createCommit('Grouped');
+        a.data.saveNearbyDontGroupTasks(true);
+        a.store.viewCommit(a.store.readCommits()[0].id);
+        assert.equal(a.data.readNearbyDontGroupTasks(), false);
+        assert.throws(() => a.data.saveNearbyDontGroupTasks(true), /read-only/);
+        a.store.exitCommitView();
+
+        for (const invalid of ['true', 1, null, {}]) {
+            assert.throws(() => a.data.saveNearbyDontGroupTasks(invalid), /Invalid nearby task grouping setting/);
+            assert.throws(() => a.data.importBackup({ ...backup, nearbyDontGroupTasks: invalid }, 'replace'), /Invalid nearby task grouping setting/);
+        }
+        a.data.importBackup(backup, 'replace');
+        assert.equal(a.data.readNearbyDontGroupTasks(), false);
+        const legacy = { ...backup }; delete legacy.nearbyDontGroupTasks;
+        a.data.importBackup(legacy, 'merge');
+        assert.equal(a.data.readNearbyDontGroupTasks(), false, 'merge keeps existing setting when legacy backup omits it');
+        a.data.importBackup(legacy, 'replace');
+        assert.equal(a.data.readNearbyDontGroupTasks(), true, 'replace restores ON default when legacy backup omits it');
+    } finally { a.dispose(); b.dispose(); }
+});

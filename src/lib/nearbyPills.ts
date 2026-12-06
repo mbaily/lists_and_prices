@@ -47,22 +47,22 @@ export function nearbyTaskPills(stops: readonly NearbyStop[], errands: readonly 
     return [...pills.values()];
 }
 
-/** Inherited tags share a pill; explicitly tagged tasks each have their own. */
-export function nearbyListPills(stops: readonly NearbyStop[], errands: readonly Errand[], limit: number, recentlyModifiedFirst = false) {
+/** Inherited tags share a pill when grouped; otherwise every task gets its own pill. */
+export function nearbyListPills(stops: readonly NearbyStop[], errands: readonly Errand[], limit: number, recentlyModifiedFirst = false, groupInherited = true) {
     const matches = nearbyTaskPills(stops, errands);
     const tagsByGroup = new Map<string, Set<string>>();
     for (const match of matches) {
-        const id = errandGroupId(match.errand);
+        const id = errandGroupId(match.errand, groupInherited);
         if (!tagsByGroup.has(id)) tagsByGroup.set(id, new Set());
         tagsByGroup.get(id)!.add(match.tag);
     }
     for (const stop of stops) {
         for (const errand of stop.errands) {
-            const tags = tagsByGroup.get(errandGroupId(errand));
+            const tags = tagsByGroup.get(errandGroupId(errand, groupInherited));
             for (const tag of matchingLocationTags(errand.tags, stop.location)) tags?.add(tag);
         }
     }
-    const pills = groupErrands(errands.filter(errand => tagsByGroup.has(errandGroupId(errand))).map(errand => ({ errand })))
+    const pills = groupErrands(errands.filter(errand => tagsByGroup.has(errandGroupId(errand, groupInherited))).map(errand => ({ errand })), groupInherited)
         .map(group => ({
             id: group.id,
             list: group.list,

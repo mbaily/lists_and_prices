@@ -7,7 +7,7 @@
     import suburbCatalogue from '$lib/locations/melbourne-suburbs.json';
     import { suburbLocations } from '$lib/suburbLocations';
     import { nearbyTaskPills, nearbyListPills, nearbyPillSegments, nearbyPillTags, filterNearbyPillsByTag } from '$lib/nearbyPills';
-    import { readNearbyRecentlyModifiedFirst, saveNearbyRecentlyModifiedFirst } from '$lib/data';
+    import { readNearbyRecentlyModifiedFirst, saveNearbyRecentlyModifiedFirst, readNearbyDontGroupTasks, saveNearbyDontGroupTasks } from '$lib/data';
     import { readLocationOptionalTags, setLocationOptionalTag } from '$lib/data';
     import { addNearbyDayStop, removeNearbyDayStop } from '$lib/data';
     import AddStopPicker from './AddStopPicker.svelte';
@@ -58,7 +58,8 @@
                 alternatives: showAlternatives,
                 locations: showLocations,
                 locationFree: showLocationFree,
-                availableTags: showAvailableTags
+                availableTags: showAvailableTags,
+                settings: showSettings
             }
         });
     }
@@ -114,8 +115,15 @@
     const tripRadius = $derived(reportRadius ?? radius);
     const previewLimit = $derived.by(() => { void docState.version; return readNearbyPreviewLimit(); });
     const recentlyModifiedFirst = $derived.by(() => { void docState.version; return readNearbyRecentlyModifiedFirst(); });
+    const dontGroupTasks = $derived.by(() => { void docState.version; return readNearbyDontGroupTasks(); });
+    const groupInherited = $derived(!dontGroupTasks);
     function toggleRecentlyModifiedFirst() {
         if (!commitState.isHistorical) saveNearbyRecentlyModifiedFirst(!recentlyModifiedFirst);
+    }
+    function toggleDontGroupTasks(event: Event) {
+        const input = event.currentTarget as HTMLInputElement;
+        if (!commitState.isHistorical) saveNearbyDontGroupTasks(input.checked);
+        input.checked = dontGroupTasks;
     }
     function setPreviewLimit(event: Event) {
         const input = event.currentTarget as HTMLSelectElement;
@@ -199,11 +207,13 @@
     let locationNameInput = $state<HTMLInputElement>();
     let locationFreeSectionEl = $state<HTMLDetailsElement>();
     let availableTagsSectionEl = $state<HTMLDetailsElement>();
+    let settingsSectionEl = $state<HTMLDetailsElement>();
     let indexBarEl = $state<HTMLElement>();
     let showPaused = $state(restoredReturn?.openDetails.paused ?? false);
     let showAlternatives = $state(restoredReturn?.openDetails.alternatives ?? false);
     let showLocationFree = $state(restoredReturn?.openDetails.locationFree ?? false);
     let showAvailableTags = $state(restoredReturn?.openDetails.availableTags ?? false);
+    let showSettings = $state(restoredReturn?.openDetails.settings ?? false);
     let activeSection = $state<NearbySectionId>(restoredReturn?.activeSection ?? 'nearby');
     let highlightedTarget = $state<string | null>(null);
     let suppressSpyUntil = 0;
@@ -244,6 +254,7 @@
             case 'locations': return locationsSectionEl;
             case 'location-free': return locationFreeSectionEl;
             case 'hashtags': return availableTagsSectionEl;
+            case 'settings': return settingsSectionEl;
         }
     }
     async function jumpToSection(id: NearbySectionId) {
@@ -252,6 +263,7 @@
         else if (id === 'locations') showLocations = true;
         else if (id === 'location-free') showLocationFree = true;
         else if (id === 'hashtags') showAvailableTags = true;
+        else if (id === 'settings') showSettings = true;
         await tick();
         suppressSpyUntil = Date.now() + 150;
         if (id === 'nearby' && mainEl) mainEl.scrollTop = 0;
@@ -328,9 +340,9 @@
     const supportedErrands = $derived(errands.filter(errand => locations.some(location => matchingLocationTags(errand.tags, location).length > 0)));
     const supportedIds = $derived(new Set(supportedErrands.map(errand => errand.item.id)));
     const checklist = $derived(candidates.filter(row => !row.hidden && !row.paused && (row.done ? !!row.state : supportedIds.has(row.errand.item.id) || isLocationOptionalErrand(row.errand) || !!row.state)));
-    const checklistGroups = $derived(groupErrands(checklist).sort((a, b) => Number(b.rows.some(row => nearbyIds.has(row.errand.item.id))) - Number(a.rows.some(row => nearbyIds.has(row.errand.item.id)))));
+    const checklistGroups = $derived(groupErrands(checklist, groupInherited).sort((a, b) => Number(b.rows.some(row => nearbyIds.has(row.errand.item.id))) - Number(a.rows.some(row => nearbyIds.has(row.errand.item.id)))));
     const pausedErrands = $derived(candidates.filter(row => !row.done && !row.hidden && row.paused));
-    const pausedGroups = $derived(groupErrands(pausedErrands));
+    const pausedGroups = $derived(groupErrands(pausedErrands, groupInherited));
     function pauseTag(tag: string, paused: boolean) {
         if (!commitState.isHistorical) setErrandTagPaused(tag, paused);
     }
@@ -341,7 +353,7 @@
     const stops = $derived(!effectiveFilterEnabled || origin ? nearbyStops(locations, origin, radius, errands) : []);
     let showHashtagGrouping = $state(false);
     let selectedNearbyTag = $state<string | null>(null);
-    const nearbyPills = $derived(nearbyListPills(stops, errands, previewLimit, recentlyModifiedFirst));
+    const nearbyPills = $derived(nearbyListPills(stops, errands, previewLimit, recentlyModifiedFirst, groupInherited));
     const nearbyTags = $derived(nearbyPillTags(nearbyPills));
     const activeNearbyTag = $derived(selectedNearbyTag && nearbyTags.includes(selectedNearbyTag) ? selectedNearbyTag : null);
     const visibleNearbyPills = $derived(showHashtagGrouping ? filterNearbyPillsByTag(nearbyPills, activeNearbyTag) : nearbyPills);
@@ -429,9 +441,9 @@
     const plannedIds = $derived(new Set(dayPlan.stops.flatMap(stop => stop.errands.map(errand => errand.item.id))));
     /** Items with something not planned: an errand, or any remaining leg of a move. */
     const unplannedSourceIds = $derived(new Set(tripErrands.filter(errand => !plannedIds.has(errand.item.id)).map(sourceItemId)));
-    const errandGroupsAll = $derived(groupErrands(errands.map(errand => ({ errand }))));
+    const errandGroupsAll = $derived(groupErrands(errands.map(errand => ({ errand })), groupInherited));
     const coveredCount = $derived(errandGroupsAll.filter(group => group.rows.every(row => !unplannedSourceIds.has(row.errand.item.id))).length);
-    const needsPlaceGroups = $derived(groupErrands(dayPlan.needsPlace.map(errand => ({ errand }))));
+    const needsPlaceGroups = $derived(groupErrands(dayPlan.needsPlace.map(errand => ({ errand })), groupInherited));
     let editingPlaceId = $state<string | null>(null);
     function placeTag(errand: Errand): string { return locationOptionalTag(errand) ?? 'errand'; }
     function startChangePlace(errand: Errand) {
@@ -717,8 +729,8 @@
 {#snippet stopCard(stop: NearbyStop)}
                 <article class="stop">
                     <div class="stop-heading"><div><h2>{stop.location.name}</h2>{#if stop.distanceKm !== null || stop.location.address}<p>{#if stop.distanceKm !== null}{distanceLabel(stop.distanceKm)} away{stop.location.address ? ' · ' : ''}{/if}{stop.location.address ?? ''}</p>{/if}{#if stop.location.coordinateAccuracy === 'shopping-centre'}<HelpText label="Help with shopping centre coordinates"><p>Directions use the shopping centre location.</p></HelpText>{:else if stop.location.coordinateAccuracy === 'suburb'}<HelpText label="Help with approximate suburb coordinates"><p>Approximate suburb location. Check the destination before travelling.</p></HelpText>{/if}</div><a href={directions(stop.location)} target="_blank" rel="noopener noreferrer">Directions ↗</a></div>
-                    <p class="match-count">{groupErrands(stop.errands.map(errand => ({ errand }))).length} errands · {stop.errands.length} tasks</p>
-                    <ul class="errand-groups">{#each groupErrands(stop.errands.map(errand => ({ errand }))) as group (group.id)}
+                    <p class="match-count">{groupErrands(stop.errands.map(errand => ({ errand })), groupInherited).length} errands · {stop.errands.length} tasks</p>
+                    <ul class="errand-groups">{#each groupErrands(stop.errands.map(errand => ({ errand })), groupInherited) as group (group.id)}
                         {#snippet errandRows()}
                             {#each group.rows as row (row.errand.item.id)}<li><button class="errand" onclick={() => navigateToErrand(row.errand)}><span>{row.errand.item.name}</span></button></li>{/each}
                         {/snippet}
@@ -753,8 +765,8 @@
                             {#if stop.added}<button class="visited-btn" disabled={commitState.isHistorical} onclick={() => removeStop(stop.key)} title="Remove this stop you added from the trip">Remove</button>{/if}
                         </div>
                     </div>
-                    <p class="match-count">{groupErrands(stop.errands.map(errand => ({ errand }))).length} errands · {stop.errands.length} tasks</p>
-                    <ul class="errand-groups">{#each groupErrands(stop.errands.map(errand => ({ errand }))) as group (group.id)}
+                    <p class="match-count">{groupErrands(stop.errands.map(errand => ({ errand })), groupInherited).length} errands · {stop.errands.length} tasks</p>
+                    <ul class="errand-groups">{#each groupErrands(stop.errands.map(errand => ({ errand })), groupInherited) as group (group.id)}
                         {#snippet errandRows()}
                             {#each group.rows as row (row.errand.item.id)}
                                 {@const hasTypedPlace = isLocationOptionalErrand(row.errand) && !!errandPlaces[row.errand.item.id]}
@@ -828,8 +840,10 @@
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z" /><circle cx="12" cy="10" r="2.4" /></svg>
                     {:else if item.id === 'location-free'}
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z" /><circle cx="7" cy="7" r="1.5" /></svg>
-                    {:else}
+                    {:else if item.id === 'hashtags'}
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18" /></svg>
+                    {:else}
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
                     {/if}
                 </button>
             {/each}
@@ -999,7 +1013,7 @@
                         {@const pillErrands = pillExpanded
                             ? stop.errands.map(errand => ({ name: errand.item.name.replace(/\s+/g, ' ').trim() || errand.item.name, errand }))
                             : stopPillErrands(stop.errands)}
-                        {@const errandCount = groupErrands(stop.errands.map(errand => ({ errand }))).length}
+                        {@const errandCount = groupErrands(stop.errands.map(errand => ({ errand })), groupInherited).length}
                         <li class="stop-pill" data-stop-key={stop.key} class:expanded={pillExpanded} class:dragging={dragKey === stop.key} class:drop-target={dragKey !== null && overKey === stop.key && dragKey !== stop.key} class:return-pill={stop.returnVisit}>
                             {@render stopDragHandle(stop, index)}
                             <StopPillText name={stop.name} count={errandCount} errands={pillErrands} expanded={pillExpanded} onOpenErrand={(errand) => navigateToErrand(errand, stop.key)} />
@@ -1022,8 +1036,8 @@
             {/if}
             {#if dayPlan.unavailable.length && !needsOrigin}
                 <div class="unavailable">
-                    <h3>{effectiveFilterEnabled ? 'Items without a nearby match' : 'Items without a matching location'} ({groupErrands(dayPlan.unavailable.map(errand => ({ errand }))).length})</h3>
-                    <ul class="errand-groups">{#each groupErrands(dayPlan.unavailable.map(errand => ({ errand }))) as group (group.id)}
+                    <h3>{effectiveFilterEnabled ? 'Items without a nearby match' : 'Items without a matching location'} ({groupErrands(dayPlan.unavailable.map(errand => ({ errand })), groupInherited).length})</h3>
+                    <ul class="errand-groups">{#each groupErrands(dayPlan.unavailable.map(errand => ({ errand })), groupInherited) as group (group.id)}
                         {#snippet errandRows()}
                             {#each group.rows as { errand } (errand.item.id)}<li>
                                 <button class="errand" onclick={() => navigateToErrand(errand)}><span>{errand.item.name}</span><small>{errand.list.name}{errand.inclusion ? ' · ' + (errand.inclusion.type === 'calendar' ? 'Calendar' : 'Bills') : errand.item.note ? ' · Note' : ''}</small><small>{effectiveFilterEnabled && supportedIds.has(sourceItemId(errand)) ? `No match within ${radius} km. Try a larger radius.` : 'No matching location in the database. Add a place in Locations.'}</small></button>
@@ -1188,6 +1202,15 @@
             </ul>
             {#if !tagQuery.trim() && availableTags.length > 12}<button onclick={() => showAllTags = !showAllTags}>{showAllTags ? 'Show fewer hashtags' : `Show all ${availableTags.length} hashtags`}</button>{/if}
             <HelpText label="Help with tagging tasks and lists"><p class="hint">For example: name a list “Shopping #supermarket”, or tag one item “Buy milk #coles”. New location hashtags appear here automatically.</p></HelpText>
+        </details>
+
+        <details class="page-section nearby-settings" bind:this={settingsSectionEl} bind:open={showSettings} class:section-highlight={highlightedTarget === 'settings'}>
+            <summary>Settings</summary>
+            <label class="starting-point-toggle nearby-setting-toggle">
+                <input type="checkbox" role="switch" checked={dontGroupTasks} disabled={commitState.isHistorical} onchange={toggleDontGroupTasks} />
+                <span>Don’t group tasks with inherited hashtags</span>
+            </label>
+            <p class="hint">On by default. Each task inheriting a hashtag from its parent list appears separately in Nearby, Trip stops, Matched tasks and Trip Stops reports instead of being combined into a single list group. Turn off to group inherited tasks under their parent list. Syncs across devices and is included in backups.</p>
         </details>
         {#if useBuiltInLocations}
             <footer>{catalogue.locations.length} pre-recorded Melbourne locations · <a href={catalogue.source} target="_blank" rel="noopener noreferrer">{catalogue.attribution}</a> · <a href={catalogue.licenseUrl} target="_blank" rel="noopener noreferrer">{catalogue.license}</a><p>Catalogue retrieved: {catalogue.retrievedAt}. Store openings and closures may need manual updates.</p><p>{suburbLocations.length} suburb centres · <a href={suburbCatalogue.source} target="_blank" rel="noopener noreferrer">{suburbCatalogue.attribution}</a> · <a href={suburbCatalogue.licenseUrl} target="_blank" rel="noopener noreferrer">{suburbCatalogue.license}</a></p></footer>

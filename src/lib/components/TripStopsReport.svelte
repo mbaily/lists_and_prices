@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { settings } from '$lib/settings.svelte';
+	import { docState } from '$lib/yjsStore.svelte';
+	import { readNearbyDontGroupTasks } from '$lib/data';
 	import type { DayPlan } from '$lib/dayStops';
 	import { TRIP_STOPS_REPORT_TITLE, TRIP_STOPS_EMPTY_MESSAGE, tripStopsReportLines } from '$lib/tripStopsReport';
 	import TripStopsReportLines from './TripStopsReportLines.svelte';
@@ -12,7 +14,8 @@
 		onBack: () => void;
 	} = $props();
 
-	const rows = $derived(tripStopsReportLines(plan));
+	const groupInherited = $derived.by(() => { void docState.version; return !readNearbyDontGroupTasks(); });
+	const rows = $derived(tripStopsReportLines(plan, groupInherited));
 	const separator = ' • ';
 	let copyStatus = $state<'idle' | 'copied' | 'error'>('idle');
 
@@ -74,7 +77,7 @@ ${tripStopsReportCss}
 	</header>
 	<main>
 		{#if copyStatus === 'error'}<p role="alert">Could not copy the report.</p>{/if}
-		<TripStopsReportLines {plan} {loading} {errors} />
+		<TripStopsReportLines {plan} {loading} {errors} {groupInherited} />
 	</main>
 </div>
 
