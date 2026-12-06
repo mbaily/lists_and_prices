@@ -2300,7 +2300,7 @@
 			style={commitState.isHistorical ? 'cursor: default; opacity: 0.7' : ''}
 		>{listMeta?.done ? '☑' : '☐'}</button>
 		<div class="header-menu-wrap">
-			<button class="type-btn" onclick={(e) => {
+			<button type="button" class="type-btn" onclick={(e) => {
 				showCopySubmenu = false;
 				showHeaderMenu = !showHeaderMenu;
 				if (showHeaderMenu) {
@@ -2318,7 +2318,13 @@
 						menuStyle = `top: ${rect.bottom + 4}px; left: ${Math.max(MARGIN, rect.left)}px; right: auto;`;
 					}
 				}
-			}} aria-label="More options" aria-haspopup="menu" aria-expanded={showHeaderMenu}>⋮</button>
+			}} aria-label="More options" aria-haspopup="menu" aria-expanded={showHeaderMenu}>
+				<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+					<circle cx="12" cy="5" r="2" />
+					<circle cx="12" cy="12" r="2" />
+					<circle cx="12" cy="19" r="2" />
+				</svg>
+			</button>
 		</div>
 		<button
 			type="button"
@@ -3913,12 +3919,17 @@
 		text-overflow: ellipsis;
 	}
 	.type-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
 		background: none;
 		border: none;
 		font-size: 1.3rem;
+		color: var(--text2);
 		cursor: pointer;
 		padding: 0.15rem 0.2rem;
 	}
+	.type-btn:hover { color: var(--text); }
 
 	.mobile-home-btn {
 		display: none;

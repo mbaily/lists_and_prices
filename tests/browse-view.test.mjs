@@ -84,6 +84,18 @@ test('list header uses compact vertical padding around the breadcrumb', () => {
 	assert.match(css, /padding:\s*0\.25rem\s+1rem\s*;/);
 });
 
+test('list header more-options button sets an explicit theme color and SVG icon', () => {
+	const rule = findNodes(component.css, (node) =>
+		node.type === 'Rule' && source.slice(node.prelude.start, node.prelude.end) === '.type-btn'
+	)[0];
+	assert.ok(rule);
+	const css = source.slice(rule.block.start, rule.block.end);
+	assert.match(css, /color:\s*var\(--text2\)\s*;/);
+	const button = findNodes(component.fragment, (node) => hasClass(node, 'type-btn'))[0];
+	assert.ok(button);
+	assert.ok(findNodes(button, (node) => node.type === 'RegularElement' && node.name === 'svg').length === 1);
+});
+
 test('favourite navigation skips folders and wraps through ordered lists', () => {
 	const functions = componentFunctions('src/lib/components/ListScreen.svelte', ['getFavouritePosition', 'getFavouriteTarget', 'navigateFavourite']);
 	const visits = [];
