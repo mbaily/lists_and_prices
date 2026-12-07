@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
 	import { getDoc, getMutableDoc, getItems, getLists, docState, commitState } from '$lib/yjsStore.svelte';
+	import { watchVisualViewport, resetViewportScroll } from '$lib/visualViewport';
 	import { readWikiPage, readWikiPages, saveWikiPage, deleteWikiPage, findWikiBacklinks, renameWikiPage, isWikiPageRenamable, type WikiPage, type WikiRevision } from '$lib/wiki/data';
 	import { readAllItems, updateItem } from '$lib/data';
 	import {
@@ -61,8 +62,7 @@
 	let renameError = $state('');
 	let copyFeedback = $state(false);
 
-	let viewportHeight = $state('100vh');
-	let viewportTop = $state('0px');
+	let viewportHeight = $state('100%');
 
 	let previousHash = '';
 
@@ -136,34 +136,11 @@
 		}
 	});
 
+	$effect(() => watchVisualViewport((height) => (viewportHeight = height)));
+
 	$effect(() => {
-		const updateHeight = () => {
-			if (window.visualViewport) {
-				viewportHeight = `${window.visualViewport.height}px`;
-				viewportTop = `${window.visualViewport.offsetTop}px`;
-			} else {
-				viewportHeight = `${window.innerHeight}px`;
-				viewportTop = `0px`;
-			}
-		};
-
-		if (window.visualViewport) {
-			window.visualViewport.addEventListener('resize', updateHeight);
-			window.visualViewport.addEventListener('scroll', updateHeight);
-		} else {
-			window.addEventListener('resize', updateHeight);
-		}
-
-		updateHeight();
-
-		return () => {
-			if (window.visualViewport) {
-				window.visualViewport.removeEventListener('resize', updateHeight);
-				window.visualViewport.removeEventListener('scroll', updateHeight);
-			} else {
-				window.removeEventListener('resize', updateHeight);
-			}
-		};
+		void isEditing;
+		resetViewportScroll();
 	});
 
 	// Reactive read of wiki pages and current page from Y.Doc
@@ -685,7 +662,7 @@
 </script>
 
 <div class="wiki-modal-overlay">
-	<div class="visual-viewport-container" style="height: {viewportHeight}; top: {viewportTop};">
+	<div class="visual-viewport-container" style="height: {viewportHeight};">
 		<!-- Navigation & Action Header -->
 		<header class="wiki-header">
 			<div class="wiki-toolbar">
@@ -1441,6 +1418,7 @@
 	}
 	.visual-viewport-container {
 		position: absolute;
+		top: 0;
 		left: 0;
 		right: 0;
 		display: flex;

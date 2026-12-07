@@ -13,6 +13,7 @@
 		type ListLinkCandidate
 	} from '$lib/wiki/linkSearch';
 	import { readFolders, readLists, readListFolders, readAllItems } from '$lib/data';
+	import { watchVisualViewport, resetViewportScroll } from '$lib/visualViewport';
 	import { docState, getDoc } from '$lib/yjsStore.svelte';
 
 	let {
@@ -46,43 +47,22 @@
 	let linkSearchInputEl = $state<HTMLInputElement | null>(null);
 	let linkListEl = $state<HTMLDivElement | null>(null);
 
-	let viewportHeight = $state('100vh');
-	let viewportTop = $state('0px');
+	let viewportHeight = $state('100%');
 	let textareaEl: HTMLTextAreaElement | null = null;
 	let isTextareaFocused = $state(false);
 
 	const isDirty = $derived(content !== initialContent || title !== (initialTitle || pageId));
 
-	// Responsive visual viewport for mobile keyboards
-	$effect(() => {
-		const updateHeight = () => {
-			if (window.visualViewport) {
-				viewportHeight = `${window.visualViewport.height}px`;
-				viewportTop = `${window.visualViewport.offsetTop}px`;
-			} else {
-				viewportHeight = `${window.innerHeight}px`;
-				viewportTop = `0px`;
-			}
-		};
+	// Responsive visual viewport for mobile keyboards (pinned at top: 0)
+	$effect(() => watchVisualViewport((height) => (viewportHeight = height)));
 
-		if (window.visualViewport) {
-			window.visualViewport.addEventListener('resize', updateHeight);
-			window.visualViewport.addEventListener('scroll', updateHeight);
-		} else {
-			window.addEventListener('resize', updateHeight);
+	function releaseFocusAndScroll() {
+		if (typeof document !== 'undefined') {
+			const active = document.activeElement;
+			if (active instanceof HTMLElement) active.blur();
 		}
-
-		updateHeight();
-
-		return () => {
-			if (window.visualViewport) {
-				window.visualViewport.removeEventListener('resize', updateHeight);
-				window.visualViewport.removeEventListener('scroll', updateHeight);
-			} else {
-				window.removeEventListener('resize', updateHeight);
-			}
-		};
-	});
+		resetViewportScroll();
+	}
 
 	// Textarea manipulation helpers
 	function wrapSelection(before: string, after: string, placeholder = 'text') {
@@ -97,7 +77,7 @@
 		// Restore focus and selection
 		requestAnimationFrame(() => {
 			if (!textareaEl) return;
-			textareaEl.focus();
+			textareaEl.focus({ preventScroll: true });
 			const newCursorPos = selectedText ? start + replacement.length : start + before.length + placeholder.length;
 			textareaEl.setSelectionRange(
 				selectedText ? start + replacement.length : start + before.length,
@@ -117,7 +97,7 @@
 
 		requestAnimationFrame(() => {
 			if (!textareaEl) return;
-			textareaEl.focus();
+			textareaEl.focus({ preventScroll: true });
 			const newPos = start + prefix.length;
 			textareaEl.setSelectionRange(newPos, end + prefix.length);
 		});
@@ -131,7 +111,7 @@
 		
 		requestAnimationFrame(() => {
 			if (!textareaEl) return;
-			textareaEl.focus();
+			textareaEl.focus({ preventScroll: true });
 			const pos = start + snippet.length;
 			textareaEl.setSelectionRange(pos, pos);
 		});
@@ -139,6 +119,7 @@
 
 	function handleSave() {
 		if (readOnly) return;
+		releaseFocusAndScroll();
 		onSave({
 			id: pageId,
 			title: title.trim() || pageId,
@@ -177,7 +158,7 @@
 		const scroll = el.scrollHeight;
 		const oldScrollTop = el.scrollTop;
 
-		el.focus();
+		el.focus({ preventScroll: true });
 		el.setSelectionRange(start, end);
 
 		let success = false;
@@ -239,6 +220,7 @@
 			showConfirmCancel = true;
 			return;
 		}
+		releaseFocusAndScroll();
 		onClose();
 	}
 
@@ -250,13 +232,13 @@
 
 	function closeLinkModal() {
 		showLinkModal = false;
-		requestAnimationFrame(() => textareaEl?.focus());
+		requestAnimationFrame(() => textareaEl?.focus({ preventScroll: true }));
 	}
 
 	$effect(() => {
 		if (!showLinkModal) return;
 		void linkTab;
-		requestAnimationFrame(() => linkSearchInputEl?.focus());
+		requestAnimationFrame(() => linkSearchInputEl?.focus({ preventScroll: true }));
 	});
 
 	$effect(() => {
@@ -382,7 +364,7 @@
 </script>
 
 <div class="fullscreen-editor-overlay">
-	<div class="visual-viewport-container" style="height: {viewportHeight}; top: {viewportTop};">
+	<div class="visual-viewport-container" style="height: {viewportHeight};">
 		<!-- Header -->
 		<div class="editor-header">
 			<div class="editor-toolbar">
@@ -525,6 +507,7 @@
 			isDanger={true}
 			onConfirm={() => {
 				showConfirmCancel = false;
+				releaseFocusAndScroll();
 				onClose();
 			}}
 			onCancel={() => (showConfirmCancel = false)}
@@ -575,7 +558,7 @@
 							<button
 								type="button"
 								class="modal-clear-btn"
-								onclick={() => { linkSearch = ''; linkSearchInputEl?.focus(); }}
+								onclick={() => { linkSearch = ''; linkSearchInputEl?.focus({ preventScroll: true }); }}
 								aria-label="Clear search"
 							>✕</button>
 						{/if}
@@ -712,6 +695,7 @@
 	}
 	.visual-viewport-container {
 		position: absolute;
+		top: 0;
 		left: 0;
 		right: 0;
 		display: flex;
@@ -986,6 +970,12 @@
 		align-items: center;
 		justify-content: center;
 		padding: 1rem;
+	}
+	@media (max-width: 640px) {
+		.modal-backdrop {
+			align-items: flex-start;
+			padding: 0.75rem;
+		}
 	}
 	.link-modal {
 		background: var(--bg);
