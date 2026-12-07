@@ -63,6 +63,7 @@
 	let copyFeedback = $state(false);
 
 	let viewportHeight = $state('100%');
+	let viewportContainerEl = $state<HTMLDivElement | null>(null);
 
 	let previousHash = '';
 
@@ -136,11 +137,11 @@
 		}
 	});
 
-	$effect(() => watchVisualViewport((height) => (viewportHeight = height)));
+	$effect(() => watchVisualViewport((height) => (viewportHeight = height), () => viewportContainerEl));
 
 	$effect(() => {
 		void isEditing;
-		resetViewportScroll();
+		resetViewportScroll(viewportContainerEl);
 	});
 
 	// Reactive read of wiki pages and current page from Y.Doc
@@ -662,7 +663,7 @@
 </script>
 
 <div class="wiki-modal-overlay">
-	<div class="visual-viewport-container" style="height: {viewportHeight};">
+	<div class="visual-viewport-container" bind:this={viewportContainerEl} style="height: {viewportHeight};">
 		<!-- Navigation & Action Header -->
 		<header class="wiki-header">
 			<div class="wiki-toolbar">
@@ -1434,6 +1435,10 @@
 		border-bottom: 1px solid var(--border);
 		min-height: 52px;
 		gap: 0.75rem;
+		flex-shrink: 0;
+		position: relative;
+		z-index: 2;
+		touch-action: manipulation;
 	}
 	.wiki-toolbar {
 		display: flex;
@@ -1599,7 +1604,7 @@
 		border-radius: 6px;
 		background: var(--bg);
 		color: var(--text);
-		font-size: 0.95rem;
+		font-size: 1rem;
 	}
 	.index-view-toggles {
 		display: flex;

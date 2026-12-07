@@ -48,20 +48,21 @@
 	let linkListEl = $state<HTMLDivElement | null>(null);
 
 	let viewportHeight = $state('100%');
+	let viewportContainerEl = $state<HTMLDivElement | null>(null);
 	let textareaEl: HTMLTextAreaElement | null = null;
 	let isTextareaFocused = $state(false);
 
 	const isDirty = $derived(content !== initialContent || title !== (initialTitle || pageId));
 
 	// Responsive visual viewport for mobile keyboards (pinned at top: 0)
-	$effect(() => watchVisualViewport((height) => (viewportHeight = height)));
+	$effect(() => watchVisualViewport((height) => (viewportHeight = height), () => viewportContainerEl));
 
 	function releaseFocusAndScroll() {
 		if (typeof document !== 'undefined') {
 			const active = document.activeElement;
 			if (active instanceof HTMLElement) active.blur();
 		}
-		resetViewportScroll();
+		resetViewportScroll(viewportContainerEl);
 	}
 
 	// Textarea manipulation helpers
@@ -364,7 +365,7 @@
 </script>
 
 <div class="fullscreen-editor-overlay">
-	<div class="visual-viewport-container" style="height: {viewportHeight};">
+	<div class="visual-viewport-container" bind:this={viewportContainerEl} style="height: {viewportHeight};">
 		<!-- Header -->
 		<div class="editor-header">
 			<div class="editor-toolbar">
@@ -711,6 +712,10 @@
 		border-bottom: 1px solid var(--border);
 		min-height: 52px;
 		gap: 0.75rem;
+		flex-shrink: 0;
+		position: relative;
+		z-index: 2;
+		touch-action: manipulation;
 	}
 	.editor-toolbar {
 		display: flex;
@@ -838,7 +843,7 @@
 			display: none;
 		}
 		.title-input {
-			font-size: 0.95rem;
+			font-size: 1rem;
 			padding: 0.15rem 0.35rem;
 		}
 		.editor-footer.typing-mode {
@@ -860,6 +865,9 @@
 		scrollbar-width: none;
 		-ms-overflow-style: none;
 		flex-shrink: 0;
+		position: relative;
+		z-index: 2;
+		touch-action: manipulation;
 	}
 	.wiki-toolbar::-webkit-scrollbar {
 		display: none;
@@ -916,7 +924,7 @@
 		background: var(--bg);
 		color: var(--text);
 		font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-		font-size: 0.95rem;
+		font-size: 1rem;
 		line-height: 1.4;
 		tab-size: 2;
 	}
@@ -948,7 +956,7 @@
 		border-radius: 4px;
 		background: var(--bg);
 		color: var(--text);
-		font-size: 0.9rem;
+		font-size: 1rem;
 	}
 	.minor-label {
 		display: flex;
@@ -1048,7 +1056,7 @@
 		border-radius: 6px;
 		background: var(--bg);
 		color: var(--text);
-		font-size: 0.92rem;
+		font-size: 1rem;
 	}
 	.modal-search-input:focus {
 		outline: none;
