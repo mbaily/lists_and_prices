@@ -1,7 +1,7 @@
 {
 	"name": "list-svelt5",
 	"private": true,
-	"version": "0.0.183",
+	"version": "0.0.184",
 	"type": "module",
 	"packageManager": "npm@12.2.0",
 	"scripts": {

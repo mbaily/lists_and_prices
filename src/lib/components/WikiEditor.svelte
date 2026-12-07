@@ -3,7 +3,17 @@
 	import { renderDokuWiki, slugifyWikiPage, toggleWikiTask } from '$lib/wiki/dokuwiki';
 	import { readWikiPages } from '$lib/wiki/data';
 	import { handleWikiEditorKeydown } from '$lib/wiki/editorKeyHandler';
-	import { getDoc, getItems, getLists, getFolders } from '$lib/yjsStore.svelte';
+	import {
+		buildWikiLinkCandidates,
+		buildItemLinkCandidates,
+		buildListLinkCandidates,
+		filterLinkCandidates,
+		type WikiLinkCandidate,
+		type ItemLinkCandidate,
+		type ListLinkCandidate
+	} from '$lib/wiki/linkSearch';
+	import { readFolders, readLists, readListFolders, readAllItems } from '$lib/data';
+	import { docState, getDoc } from '$lib/yjsStore.svelte';
 
 	let {
 		pageId,
@@ -32,6 +42,9 @@
 	let showLinkModal = $state(false);
 	let linkTab = $state<'wiki' | 'item' | 'list' | 'external'>('wiki');
 	let linkSearch = $state('');
+	let selectedLinkIndex = $state(0);
+	let linkSearchInputEl = $state<HTMLInputElement | null>(null);
+	let linkListEl = $state<HTMLDivElement | null>(null);
 
 	let viewportHeight = $state('100vh');
 	let viewportTop = $state('0px');
@@ -208,8 +221,7 @@
 			else if (action.format === 'italic') wrapSelection('//', '//', 'italic text');
 			else if (action.format === 'underline') wrapSelection('__', '__', 'underlined text');
 			else if (action.format === 'link') {
-				showLinkModal = true;
-				linkSearch = '';
+				openLinkModal();
 			}
 		} else if (action.type === 'replace') {
 			applyReplaceAction(
@@ -230,70 +242,142 @@
 		onClose();
 	}
 
+	function openLinkModal() {
+		showLinkModal = true;
+		linkSearch = '';
+		selectedLinkIndex = 0;
+	}
+
+	function closeLinkModal() {
+		showLinkModal = false;
+		requestAnimationFrame(() => textareaEl?.focus());
+	}
+
+	$effect(() => {
+		if (!showLinkModal) return;
+		void linkTab;
+		requestAnimationFrame(() => linkSearchInputEl?.focus());
+	});
+
+	$effect(() => {
+		void linkSearch;
+		void linkTab;
+		void showLinkModal;
+		selectedLinkIndex = 0;
+	});
+
 	// Entities for Link modal
-	function getAvailableWikiPages() {
+	const linkSearchData = $derived.by(() => {
+		if (!showLinkModal) return null;
+		void docState.version;
 		try {
-			return readWikiPages(getDoc()).filter((p) => p.id !== pageId);
+			return {
+				pages: readWikiPages(getDoc()),
+				folders: readFolders(),
+				lists: readLists(),
+				listFolders: readListFolders(),
+				items: readAllItems(),
+				currentPageId: pageId
+			};
 		} catch {
-			return [];
+			return null;
 		}
+	});
+
+	const allWikiCandidates = $derived(linkSearchData ? buildWikiLinkCandidates(linkSearchData) : []);
+	const allItemCandidates = $derived(linkSearchData ? buildItemLinkCandidates(linkSearchData) : []);
+	const allListCandidates = $derived(linkSearchData ? buildListLinkCandidates(linkSearchData) : []);
+
+	const filteredWikiResults = $derived(filterLinkCandidates(allWikiCandidates, linkSearch, 60));
+	const filteredItemResults = $derived(filterLinkCandidates(allItemCandidates, linkSearch, 60));
+	const filteredListResults = $derived(filterLinkCandidates(allListCandidates, linkSearch, 60));
+
+	const hasExactWikiMatch = $derived.by(() => {
+		const q = linkSearch.trim().toLowerCase();
+		if (!q) return true;
+		return allWikiCandidates.some((c) => c.title.toLowerCase() === q || c.id.toLowerCase() === q);
+	});
+
+	function activeResultCount(): number {
+		if (linkTab === 'wiki') return filteredWikiResults.items.length;
+		if (linkTab === 'item') return filteredItemResults.items.length;
+		if (linkTab === 'list') return filteredListResults.items.length;
+		return 0;
 	}
 
-	function getAvailableItems() {
-		try {
-			const items = getItems(getDoc());
-			const list: { id: string; name: string; isNote: boolean }[] = [];
-			items.forEach((m) => {
-				const id = m.get('id') as string;
-				const name = (m.get('name') as string) || '';
-				const isNote = Boolean(m.get('isNote'));
-				if (name.trim()) list.push({ id, name, isNote });
-			});
-			return list;
-		} catch {
-			return [];
-		}
+	function scrollSelectedLinkIntoView(index: number) {
+		requestAnimationFrame(() => {
+			const el = linkListEl?.querySelector<HTMLElement>(`[data-link-index="${index}"]`);
+			el?.scrollIntoView({ block: 'nearest' });
+		});
 	}
 
-	function getAvailableLists() {
-		try {
-			const lists = getLists(getDoc());
-			const out: { id: string; name: string }[] = [];
-			lists.forEach((m) => {
-				out.push({ id: m.get('id') as string, name: (m.get('name') as string) || 'Untitled List' });
-			});
-			return out;
-		} catch {
-			return [];
-		}
-	}
-
-	function insertWikiLink(targetSlug: string, label?: string) {
-		const text = label ? `[[${targetSlug}|${label}]]` : `[[${targetSlug}]]`;
+	function insertWikiCandidate(candidate: WikiLinkCandidate) {
+		const text = candidate.linkLabel
+			? `[[${candidate.linkTarget}|${candidate.linkLabel}]]`
+			: `[[${candidate.linkTarget}]]`;
 		insertSnippet(text);
 		showLinkModal = false;
 	}
 
-	function insertEntityLink(type: 'item' | 'list', id: string, name: string) {
-		// Clean hashtags or existing brackets from name
-		const cleanName = name.replace(/#(?!\d+(?!\w))\w+/g, '').replace(/\[\[.*?\]\]/g, '').trim();
-		const text = `[[${type}:${id}|${cleanName || id}]]`;
+	function insertEntityCandidate(type: 'item' | 'list', candidate: ItemLinkCandidate | ListLinkCandidate) {
+		const text = `[[${type}:${candidate.id}|${candidate.linkLabel || candidate.id}]]`;
 		insertSnippet(text);
 		showLinkModal = false;
 	}
 
 	function insertCustomLink() {
-		if (!linkSearch.trim()) return;
+		const raw = linkSearch.trim();
+		if (!raw) return;
 		if (linkTab === 'external') {
-			const url = linkSearch.trim().startsWith('http') ? linkSearch.trim() : `https://${linkSearch.trim()}`;
-			insertSnippet(`[[${url}|${linkSearch.trim()}]]`);
-		} else {
-			const raw = linkSearch.trim();
-			const target = (raw.startsWith('.') || raw.startsWith(':')) ? raw : slugifyWikiPage(raw);
+			const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+			insertSnippet(`[[${url}|${raw}]]`);
+		} else if (linkTab === 'wiki') {
+			const target = raw.startsWith('.') || raw.startsWith(':') ? raw : slugifyWikiPage(raw);
 			insertSnippet(`[[${target}|${raw}]]`);
+		} else {
+			return;
 		}
 		showLinkModal = false;
 		linkSearch = '';
+	}
+
+	function handleLinkSearchKeydown(e: KeyboardEvent) {
+		if (e.key === 'Escape') {
+			e.preventDefault();
+			closeLinkModal();
+			return;
+		}
+		if (linkTab === 'external') {
+			if (e.key === 'Enter') {
+				e.preventDefault();
+				insertCustomLink();
+			}
+			return;
+		}
+		const count = activeResultCount();
+		if (e.key === 'ArrowDown' && count > 0) {
+			e.preventDefault();
+			selectedLinkIndex = (selectedLinkIndex + 1) % count;
+			scrollSelectedLinkIntoView(selectedLinkIndex);
+		} else if (e.key === 'ArrowUp' && count > 0) {
+			e.preventDefault();
+			selectedLinkIndex = (selectedLinkIndex - 1 + count) % count;
+			scrollSelectedLinkIntoView(selectedLinkIndex);
+		} else if (e.key === 'Enter') {
+			e.preventDefault();
+			if (linkTab === 'wiki') {
+				const selected = filteredWikiResults.items[selectedLinkIndex];
+				if (selected) insertWikiCandidate(selected);
+				else if (linkSearch.trim()) insertCustomLink();
+			} else if (linkTab === 'item') {
+				const selected = filteredItemResults.items[selectedLinkIndex];
+				if (selected) insertEntityCandidate('item', selected);
+			} else if (linkTab === 'list') {
+				const selected = filteredListResults.items[selectedLinkIndex];
+				if (selected) insertEntityCandidate('list', selected);
+			}
+		}
 	}
 </script>
 
@@ -380,7 +464,7 @@
 				</div>
 				<div class="toolbar-divider"></div>
 				<div class="btn-group">
-					<button type="button" class="tb-btn tb-btn-link" onclick={() => { showLinkModal = true; linkSearch = ''; }} title="Insert link to Wiki page, Todo, Subnote or List">
+					<button type="button" class="tb-btn tb-btn-link" onclick={openLinkModal} title="Insert link to Wiki page, Todo, Subnote or List">
 						🔗 Link
 					</button>
 				</div>
@@ -449,53 +533,170 @@
 
 	<!-- Insert Link Modal -->
 	{#if showLinkModal}
-		<div class="modal-backdrop" onclick={(e) => { if (e.target === e.currentTarget) showLinkModal = false; }}>
+		<div
+			class="modal-backdrop"
+			role="dialog"
+			aria-modal="true"
+			aria-label="Insert Link"
+			tabindex="-1"
+			onclick={(e) => { if (e.target === e.currentTarget) closeLinkModal(); }}
+			onkeydown={(e) => { if (e.key === 'Escape') closeLinkModal(); }}
+		>
 			<div class="link-modal">
 				<div class="modal-header">
 					<h3>Insert Link</h3>
-					<button type="button" class="modal-close-btn" onclick={() => (showLinkModal = false)}>✕</button>
+					<button type="button" class="modal-close-btn" onclick={closeLinkModal} aria-label="Close">✕</button>
 				</div>
-				<div class="modal-tabs">
-					<button type="button" class="tab-btn" class:active={linkTab === 'wiki'} onclick={() => (linkTab = 'wiki')}>📖 Wiki Page</button>
-					<button type="button" class="tab-btn" class:active={linkTab === 'item'} onclick={() => (linkTab = 'item')}>☑️ Todo / Note</button>
-					<button type="button" class="tab-btn" class:active={linkTab === 'list'} onclick={() => (linkTab = 'list')}>📋 List</button>
-					<button type="button" class="tab-btn" class:active={linkTab === 'external'} onclick={() => (linkTab = 'external')}>🌐 URL</button>
+				<div class="modal-tabs" role="tablist">
+					<button type="button" role="tab" aria-selected={linkTab === 'wiki'} class="tab-btn" class:active={linkTab === 'wiki'} onclick={() => (linkTab = 'wiki')}>📖 Wiki</button>
+					<button type="button" role="tab" aria-selected={linkTab === 'item'} class="tab-btn" class:active={linkTab === 'item'} onclick={() => (linkTab = 'item')}>☑️ Todo / Note</button>
+					<button type="button" role="tab" aria-selected={linkTab === 'list'} class="tab-btn" class:active={linkTab === 'list'} onclick={() => (linkTab = 'list')}>📋 List</button>
+					<button type="button" role="tab" aria-selected={linkTab === 'external'} class="tab-btn" class:active={linkTab === 'external'} onclick={() => (linkTab = 'external')}>🌐 URL</button>
 				</div>
 				<div class="modal-search">
-					<input
-						type="text"
-						class="modal-search-input"
-						placeholder={linkTab === 'external' ? 'Enter URL (https://...)' : 'Search or type name...'}
-						bind:value={linkSearch}
-						onkeydown={(e) => { if (e.key === 'Enter') insertCustomLink(); }}
-					/>
-					<button type="button" class="modal-insert-btn" onclick={insertCustomLink}>Insert</button>
-				</div>
-				<div class="modal-list">
-					{#if linkTab === 'wiki'}
-						{#each getAvailableWikiPages().filter(p => !linkSearch || p.title.toLowerCase().includes(linkSearch.toLowerCase()) || p.id.includes(linkSearch.toLowerCase())) as p}
-							<button type="button" class="modal-item" onclick={() => insertWikiLink(p.id, p.title)}>
-								<span class="m-icon">📖</span>
-								<span class="m-title">{p.title}</span>
-								<span class="m-sub">({p.id})</span>
-							</button>
-						{/each}
-					{:else if linkTab === 'item'}
-						{#each getAvailableItems().filter(i => !linkSearch || i.name.toLowerCase().includes(linkSearch.toLowerCase())).slice(0, 30) as item}
-							<button type="button" class="modal-item" onclick={() => insertEntityLink('item', item.id, item.name)}>
-								<span class="m-icon">{item.isNote ? '📝' : '☑️'}</span>
-								<span class="m-title">{item.name}</span>
-							</button>
-						{/each}
-					{:else if linkTab === 'list'}
-						{#each getAvailableLists().filter(l => !linkSearch || l.name.toLowerCase().includes(linkSearch.toLowerCase())) as list}
-							<button type="button" class="modal-item" onclick={() => insertEntityLink('list', list.id, list.name)}>
-								<span class="m-icon">📋</span>
-								<span class="m-title">{list.name}</span>
-							</button>
-						{/each}
+					<div class="modal-search-wrap">
+						<input
+							bind:this={linkSearchInputEl}
+							type="text"
+							class="modal-search-input"
+							placeholder={
+								linkTab === 'external'
+									? 'Enter URL (https://…)'
+									: linkTab === 'wiki'
+										? 'Search wiki pages, folders, or type new page…'
+										: linkTab === 'item'
+											? 'Search todos, notes, lists, or folders…'
+											: 'Search lists or folders…'
+							}
+							bind:value={linkSearch}
+							onkeydown={handleLinkSearchKeydown}
+						/>
+						{#if linkSearch}
+							<button
+								type="button"
+								class="modal-clear-btn"
+								onclick={() => { linkSearch = ''; linkSearchInputEl?.focus(); }}
+								aria-label="Clear search"
+							>✕</button>
+						{/if}
+					</div>
+					{#if linkTab === 'external'}
+						<button type="button" class="modal-insert-btn" disabled={!linkSearch.trim()} onclick={insertCustomLink}>Insert</button>
 					{/if}
 				</div>
+				{#if linkTab !== 'external'}
+					<div class="modal-list" bind:this={linkListEl}>
+						{#if linkTab === 'wiki'}
+							{#each filteredWikiResults.items as candidate, index (candidate.id)}
+								<button
+									type="button"
+									class="modal-item"
+									class:selected={index === selectedLinkIndex}
+									class:muted={candidate.archived}
+									data-link-index={index}
+									title={candidate.fullContext ? `${candidate.title} — ${candidate.fullContext}` : candidate.title}
+									onmouseenter={() => (selectedLinkIndex = index)}
+									onclick={() => insertWikiCandidate(candidate)}
+								>
+									<span class="m-icon" aria-hidden="true">📖</span>
+									<span class="m-body">
+										<span class="m-title-row">
+											<span class="m-title">{candidate.title}</span>
+											{#if candidate.archived}<span class="m-badge">archived</span>{/if}
+										</span>
+										{#if candidate.context}
+											<span class="m-sub">{candidate.context}</span>
+										{/if}
+									</span>
+								</button>
+							{/each}
+							{#if filteredWikiResults.total === 0}
+								<div class="modal-empty">
+									{linkSearch.trim() ? `No existing wiki pages match "${linkSearch.trim()}".` : 'No other wiki pages yet.'}
+								</div>
+							{:else if filteredWikiResults.total > filteredWikiResults.items.length}
+								<div class="modal-more">
+									Showing {filteredWikiResults.items.length} of {filteredWikiResults.total} — type to narrow down
+								</div>
+							{/if}
+							{#if linkSearch.trim() && !hasExactWikiMatch}
+								<button type="button" class="modal-item modal-create-item" onclick={insertCustomLink}>
+									<span class="m-icon" aria-hidden="true">➕</span>
+									<span class="m-body">
+										<span class="m-title">Link new wiki page "{linkSearch.trim()}"</span>
+										<span class="m-sub">Creates a link to a page you can fill in later</span>
+									</span>
+								</button>
+							{/if}
+						{:else if linkTab === 'item'}
+							{#each filteredItemResults.items as candidate, index (candidate.id)}
+								<button
+									type="button"
+									class="modal-item"
+									class:selected={index === selectedLinkIndex}
+									class:muted={candidate.done || candidate.archived}
+									data-link-index={index}
+									title={candidate.fullContext ? `${candidate.title} — ${candidate.fullContext}` : candidate.title}
+									onmouseenter={() => (selectedLinkIndex = index)}
+									onclick={() => insertEntityCandidate('item', candidate)}
+								>
+									<span class="m-icon" aria-hidden="true">{candidate.isNote ? '📝' : '☑️'}</span>
+									<span class="m-body">
+										<span class="m-title-row">
+											<span class="m-title" class:done={candidate.done}>{candidate.title}</span>
+											{#if candidate.archived}<span class="m-badge">archived</span>{:else if candidate.done}<span class="m-badge">done</span>{/if}
+										</span>
+										{#if candidate.context}
+											<span class="m-sub">{candidate.context}</span>
+										{/if}
+									</span>
+								</button>
+							{/each}
+							{#if filteredItemResults.total === 0}
+								<div class="modal-empty">
+									{linkSearch.trim() ? `No todos or notes match "${linkSearch.trim()}".` : 'No todos or notes found.'}
+								</div>
+							{:else if filteredItemResults.total > filteredItemResults.items.length}
+								<div class="modal-more">
+									Showing {filteredItemResults.items.length} of {filteredItemResults.total} — type to narrow down
+								</div>
+							{/if}
+						{:else if linkTab === 'list'}
+							{#each filteredListResults.items as candidate, index (candidate.id)}
+								<button
+									type="button"
+									class="modal-item"
+									class:selected={index === selectedLinkIndex}
+									class:muted={candidate.done || candidate.archived}
+									data-link-index={index}
+									title={candidate.fullContext ? `${candidate.title} — ${candidate.fullContext}` : candidate.title}
+									onmouseenter={() => (selectedLinkIndex = index)}
+									onclick={() => insertEntityCandidate('list', candidate)}
+								>
+									<span class="m-icon" aria-hidden="true">📋</span>
+									<span class="m-body">
+										<span class="m-title-row">
+											<span class="m-title" class:done={candidate.done}>{candidate.title}</span>
+											{#if candidate.archived}<span class="m-badge">archived</span>{:else if candidate.done}<span class="m-badge">done</span>{/if}
+										</span>
+										{#if candidate.context}
+											<span class="m-sub">{candidate.context}</span>
+										{/if}
+									</span>
+								</button>
+							{/each}
+							{#if filteredListResults.total === 0}
+								<div class="modal-empty">
+									{linkSearch.trim() ? `No lists match "${linkSearch.trim()}".` : 'No lists found.'}
+								</div>
+							{:else if filteredListResults.total > filteredListResults.items.length}
+								<div class="modal-more">
+									Showing {filteredListResults.items.length} of {filteredListResults.total} — type to narrow down
+								</div>
+							{/if}
+						{/if}
+					</div>
+				{/if}
 			</div>
 		</div>
 	{/if}
@@ -840,60 +1041,151 @@
 	.modal-search {
 		display: flex;
 		gap: 0.5rem;
-		padding: 0.75rem 1rem;
+		padding: 0.65rem 0.85rem;
+		border-bottom: 1px solid var(--border);
+	}
+	.modal-search-wrap {
+		position: relative;
+		flex: 1;
+		display: flex;
+		align-items: center;
+		min-width: 0;
 	}
 	.modal-search-input {
-		flex: 1;
-		padding: 0.4rem 0.6rem;
+		width: 100%;
+		padding: 0.45rem 1.8rem 0.45rem 0.65rem;
 		border: 1px solid var(--border);
-		border-radius: 4px;
+		border-radius: 6px;
 		background: var(--bg);
+		color: var(--text);
+		font-size: 0.92rem;
+	}
+	.modal-search-input:focus {
+		outline: none;
+		border-color: var(--accent);
+	}
+	.modal-clear-btn {
+		position: absolute;
+		right: 0.35rem;
+		background: none;
+		border: none;
+		color: var(--text2);
+		cursor: pointer;
+		font-size: 0.85rem;
+		padding: 0.2rem 0.35rem;
+		line-height: 1;
+		border-radius: 4px;
+	}
+	.modal-clear-btn:hover {
+		background: var(--bg2);
 		color: var(--text);
 	}
 	.modal-insert-btn {
 		background: #6366f1;
 		color: #fff;
 		border: none;
-		border-radius: 4px;
-		padding: 0.4rem 0.8rem;
+		border-radius: 6px;
+		padding: 0.4rem 0.85rem;
 		cursor: pointer;
 		font-weight: 600;
+		flex-shrink: 0;
+	}
+	.modal-insert-btn:disabled {
+		opacity: 0.5;
+		cursor: not-allowed;
 	}
 	.modal-list {
 		flex: 1;
 		overflow-y: auto;
-		padding: 0.5rem 1rem;
-		max-height: 250px;
+		padding: 0.35rem 0.5rem 0.5rem;
+		min-height: 160px;
+		max-height: 55vh;
 	}
 	.modal-item {
 		width: 100%;
 		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.45rem 0.5rem;
+		align-items: flex-start;
+		gap: 0.55rem;
+		padding: 0.5rem 0.6rem;
 		border: none;
 		background: none;
 		color: var(--text);
 		text-align: left;
 		cursor: pointer;
-		border-radius: 4px;
+		border-radius: 6px;
 		font-size: 0.9rem;
 	}
-	.modal-item:hover {
+	.modal-item:hover,
+	.modal-item.selected {
 		background: var(--bg2);
+	}
+	.modal-item.selected {
+		outline: 1px solid var(--accent);
+		outline-offset: -1px;
+	}
+	.modal-item.muted {
+		opacity: 0.72;
+	}
+	.modal-create-item {
+		margin-top: 0.35rem;
+		border-top: 1px solid var(--border);
+		border-radius: 0 0 6px 6px;
+		color: var(--accent);
 	}
 	.m-icon {
 		font-size: 1rem;
+		line-height: 1.3;
+		flex-shrink: 0;
+	}
+	.m-body {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 0.12rem;
+	}
+	.m-title-row {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		min-width: 0;
 	}
 	.m-title {
 		flex: 1;
+		min-width: 0;
+		font-weight: 500;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
+	.m-title.done {
+		text-decoration: line-through;
+	}
+	.m-badge {
+		flex-shrink: 0;
+		font-size: 0.7rem;
+		padding: 0.05rem 0.35rem;
+		border-radius: 999px;
+		background: var(--bg3);
+		color: var(--text2);
+	}
 	.m-sub {
 		color: var(--text2);
-		font-size: 0.8rem;
+		font-size: 0.78rem;
+		line-height: 1.25;
+		overflow: hidden;
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		-webkit-box-orient: vertical;
+		word-break: break-word;
+	}
+	.modal-empty,
+	.modal-more {
+		text-align: center;
+		color: var(--text2);
+		font-size: 0.82rem;
+		padding: 0.75rem 0.5rem;
 	}
 
 	/* Rendered wiki preview styling */
