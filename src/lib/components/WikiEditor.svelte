@@ -48,21 +48,20 @@
 	let linkListEl = $state<HTMLDivElement | null>(null);
 
 	let viewportHeight = $state('100%');
-	let viewportContainerEl = $state<HTMLDivElement | null>(null);
 	let textareaEl: HTMLTextAreaElement | null = null;
 	let isTextareaFocused = $state(false);
 
 	const isDirty = $derived(content !== initialContent || title !== (initialTitle || pageId));
 
 	// Responsive visual viewport for mobile keyboards (pinned at top: 0)
-	$effect(() => watchVisualViewport((height) => (viewportHeight = height), () => viewportContainerEl));
+	$effect(() => watchVisualViewport((height) => (viewportHeight = height)));
 
 	function releaseFocusAndScroll() {
 		if (typeof document !== 'undefined') {
 			const active = document.activeElement;
 			if (active instanceof HTMLElement) active.blur();
 		}
-		resetViewportScroll(viewportContainerEl);
+		resetViewportScroll();
 	}
 
 	// Textarea manipulation helpers
@@ -365,7 +364,7 @@
 </script>
 
 <div class="fullscreen-editor-overlay">
-	<div class="visual-viewport-container" bind:this={viewportContainerEl} style="height: {viewportHeight};">
+	<div class="visual-viewport-container" style="height: {viewportHeight};">
 		<!-- Header -->
 		<div class="editor-header">
 			<div class="editor-toolbar">
