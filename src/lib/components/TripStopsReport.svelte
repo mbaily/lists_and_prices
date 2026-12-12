@@ -92,12 +92,12 @@ ${tripStopsReportCss}
 </div>
 
 <style>
-	.trip-report { min-height: 100dvh; background: #000; color: #fff; font: var(--report-font-size, 14px)/1.6 ui-monospace, monospace; }
-	header { position: sticky; top: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding: 0.65rem max(4px, env(safe-area-inset-right)) 0.65rem max(4px, env(safe-area-inset-left)); border-bottom: 1px solid #333; background: #000; }
+	.trip-report { display: flex; flex-direction: column; height: 100dvh; background: #000; color: #fff; font: var(--report-font-size, 14px)/1.6 ui-monospace, monospace; }
+	header { flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding: 0.65rem max(4px, env(safe-area-inset-right)) 0.65rem max(4px, env(safe-area-inset-left)); border-bottom: 1px solid #333; background: #000; }
 	h1 { flex: 1; margin: 0; color: #cba6f7; font-size: 1.15em; }
 	.one-per-line-toggle { display: inline-flex; align-items: center; justify-content: center; border: 1px solid #585b70; border-radius: 6px; padding: 0.3rem 0.45rem; cursor: pointer; }
 	.one-per-line-toggle input { margin: 0; width: 1rem; height: 1rem; accent-color: #cba6f7; cursor: pointer; }
 	button { color: #cba6f7; background: transparent; border: 1px solid #585b70; border-radius: 6px; padding: 0.3rem 0.55rem; cursor: pointer; }
 	button:disabled { opacity: 0.6; cursor: default; }
-	main { padding: 1rem max(4px, env(safe-area-inset-right)) 2rem max(4px, env(safe-area-inset-left)); }
+	main { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 1rem max(4px, env(safe-area-inset-right)) 2rem max(4px, env(safe-area-inset-left)); }
 </style>
