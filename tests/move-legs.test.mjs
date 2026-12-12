@@ -52,9 +52,9 @@ test('a move errand shows at both places, pickup first', () => {
         assert.deepEqual(summary(plan()), [`loyola: ${id}#1`, `hawker: ${id}#2…`]);
         // Dragging Hawker St first cannot break the order: a stop holding only the drop-off moves after the pickup.
         assert.deepEqual(summary(plan({ order: ['hawker', 'loyola'] })), [`loyola: ${id}#1`, `hawker: ${id}#2…`]);
-        // Even when dragged before the pickup, each place stays a single stop with all its errands grouped together.
+        // Even when dragged before the pickup, each place stays a single stop with (2/2) legs last.
         const pens = app.data.createItem(list, 'Pens #hawkerst');
-        assert.deepEqual(summary(plan({ order: ['hawker', 'loyola'] })), [`hawker: ${id}#2… ${pens}`, `loyola: ${id}#1`]);
+        assert.deepEqual(summary(plan({ order: ['hawker', 'loyola'] })), [`hawker: ${pens} ${id}#2…`, `loyola: ${id}#1`]);
     } finally { app.dispose(); }
 });
 
@@ -76,13 +76,13 @@ test('there and back again keeps each place as a single stop', () => {
     } finally { app.dispose(); }
 });
 
-test('opposite moves keep each place as a single stop with all its legs grouped', () => {
+test('opposite moves keep each place as a single stop with later legs last', () => {
     const { app, list, plan, summary } = setup();
     try {
         const x = app.data.createItem(list, 'X #loyolacrt -> #hawkerst');
         const y = app.data.createItem(list, 'Y #hawkerst -> #loyolacrt');
         const lines = summary(plan({ order: ['loyola', 'hawker'] }));
-        assert.deepEqual(lines, [`loyola: ${x}#1 ${y}#2…`, `hawker: ${x}#2… ${y}#1`]);
+        assert.deepEqual(lines, [`loyola: ${x}#1 ${y}#2…`, `hawker: ${y}#1 ${x}#2…`]);
     } finally { app.dispose(); }
 });
 
@@ -150,8 +150,8 @@ test('destination with ordinary errands stays one stop when not explicitly order
         assert.equal(defaultPlan.stops[1].key, 'hawker');
         assert.equal(defaultPlan.stops[1].visitNumber, undefined);
         assert.deepEqual(
-            defaultPlan.stops[1].errands.map(e => e.leg ? `${e.leg.sourceId}#${e.leg.index + 1}` : e.item.id).sort(),
-            [`${move1}#2`, `${move2}#2`, paper, pens].sort()
+            defaultPlan.stops[1].errands.map(e => e.leg ? `${e.leg.sourceId}#${e.leg.index + 1}` : e.item.id),
+            [pens, paper, `${move1}#2`, `${move2}#2`]
         );
         // Same when Hawker St was already in saved order, but the pickup stop is new (not in order).
         const partialOrder = plan({ order: ['hawker'] });

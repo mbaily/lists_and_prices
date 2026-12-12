@@ -187,5 +187,11 @@ export function orderMoveLegs(plan: DayPlan, candidates: readonly NearbyStop[], 
         }
     }
 
-    return { ...plan, stops: stops.filter(stop => stop.errands.length > 0 || stop.added || !touched.has(stop)) };
+    const legSortOrder = (errand: Errand) => errand.leg ? errand.leg.index : 0;
+    return {
+        ...plan,
+        stops: stops
+            .filter(stop => stop.errands.length > 0 || stop.added || !touched.has(stop))
+            .map(stop => ({ ...stop, errands: [...stop.errands].sort((a, b) => legSortOrder(a) - legSortOrder(b)) }))
+    };
 }
