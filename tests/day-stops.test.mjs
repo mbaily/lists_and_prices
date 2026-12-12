@@ -368,3 +368,47 @@ test('typed places ignore case, extra spaces and punctuation and merge with save
         assert.equal(result.stops[0].returnVisit, true);
     } finally { app.dispose(); }
 });
+
+test('Trip Stops report formats inline and one-per-line modes with a per-errand marker', () => {
+    const app = createApp();
+    try {
+        const {
+            TRIP_STOPS_ERRAND_MARKER,
+            formatTripStopsReportText,
+            renderTripStopsSnapshotItems
+        } = app.load('src/lib/tripStopsReport.ts');
+        const rows = [
+            { name: 'Mum', count: 0, errands: [] },
+            {
+                name: 'Coles & Co',
+                count: 2,
+                errands: [
+                    { name: 'Milk', itemId: '1' },
+                    { name: 'Bread <rye>', itemId: '2' }
+                ]
+            }
+        ];
+
+        assert.equal(
+            formatTripStopsReportText(rows, false),
+            'Trip Stops\n\nMum • 0\nColes & Co • 2 • Milk • Bread <rye>'
+        );
+        assert.equal(
+            formatTripStopsReportText(rows, true),
+            `Trip Stops\n\nMum • 0\nColes & Co • 2\n  ${TRIP_STOPS_ERRAND_MARKER} Milk\n  ${TRIP_STOPS_ERRAND_MARKER} Bread <rye>`
+        );
+        assert.equal(
+            formatTripStopsReportText([], true),
+            'Trip Stops\n\nNo trip stops or unassigned errands.'
+        );
+
+        const inlineHtml = renderTripStopsSnapshotItems(rows, false);
+        assert.match(inlineHtml, /Coles &amp; Co<\/strong>.*• .*Milk.*Bread &lt;rye&gt;/);
+        assert.doesNotMatch(inlineHtml, /trip-stop-errands/);
+
+        const stackedHtml = renderTripStopsSnapshotItems(rows, true);
+        assert.match(stackedHtml, /class="trip-stop-line trip-stop-line-stacked"/);
+        assert.match(stackedHtml, /class="trip-stop-errands"/);
+        assert.match(stackedHtml, new RegExp(`class="trip-stop-marker" aria-hidden="true">${TRIP_STOPS_ERRAND_MARKER}</span><span>Bread &lt;rye&gt;</span>`));
+    } finally { app.dispose(); }
+});

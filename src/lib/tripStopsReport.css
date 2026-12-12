@@ -4,3 +4,6 @@
 .trip-stop-count { color: #aaa; }
 .trip-stop-separator { color: #aaa; padding-inline: 0.3em; }
 .trip-stop-line a { color: inherit; text-decoration: underline; text-underline-offset: 0.15em; }
+.trip-stop-errands { list-style: none; padding: 0.15rem 0 0 0.9em; margin: 0; }
+.trip-stop-errand { display: grid; grid-template-columns: auto 1fr; column-gap: 0.45em; padding-block: 0.12rem; }
+.trip-stop-marker { color: #cba6f7; user-select: none; }

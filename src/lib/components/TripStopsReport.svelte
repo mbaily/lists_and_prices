@@ -3,7 +3,13 @@
 	import { docState } from '$lib/yjsStore.svelte';
 	import { readNearbyDontGroupTasks } from '$lib/data';
 	import type { DayPlan } from '$lib/dayStops';
-	import { TRIP_STOPS_REPORT_TITLE, TRIP_STOPS_EMPTY_MESSAGE, tripStopsReportLines } from '$lib/tripStopsReport';
+	import {
+		TRIP_STOPS_REPORT_TITLE,
+		TRIP_STOPS_EMPTY_MESSAGE,
+		tripStopsReportLines,
+		formatTripStopsReportText,
+		renderTripStopsSnapshotItems
+	} from '$lib/tripStopsReport';
 	import TripStopsReportLines from './TripStopsReportLines.svelte';
 	import tripStopsReportCss from '$lib/tripStopsReport.css?raw';
 
@@ -16,13 +22,12 @@
 
 	const groupInherited = $derived.by(() => { void docState.version; return !readNearbyDontGroupTasks(); });
 	const rows = $derived(tripStopsReportLines(plan, groupInherited));
-	const separator = ' • ';
+	let onePerLine = $state(false);
 	let copyStatus = $state<'idle' | 'copied' | 'error'>('idle');
 
 	async function copyReport() {
-		const lines = rows.map(row => [row.name, row.count, ...row.errands.map(errand => errand.name)].join(separator));
 		try {
-			await navigator.clipboard.writeText([TRIP_STOPS_REPORT_TITLE, '', ...(lines.length ? lines : [TRIP_STOPS_EMPTY_MESSAGE])].join('\n'));
+			await navigator.clipboard.writeText(formatTripStopsReportText(rows, onePerLine));
 			copyStatus = 'copied';
 		} catch {
 			copyStatus = 'error';
@@ -34,11 +39,7 @@
 	}
 
 	function openSnapshot() {
-		const dot = '<span class="trip-stop-separator"> • </span>';
-		const lines = rows.map(row => {
-			const errands = row.errands.map(errand => dot + escapeHtml(errand.name)).join('');
-			return `<li class="trip-stop-line"><strong>${escapeHtml(row.name)}</strong>${dot}<span class="trip-stop-count">${row.count}</span>${errands}</li>`;
-		}).join('');
+		const lines = renderTripStopsSnapshotItems(rows, onePerLine);
 		const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -72,12 +73,21 @@ ${tripStopsReportCss}
 	<header>
 		<button type="button" onclick={onBack} aria-label="Close report">←</button>
 		<h1>{TRIP_STOPS_REPORT_TITLE}</h1>
+		<label class="one-per-line-toggle" title="Show each errand on its own line">
+			<input
+				type="checkbox"
+				bind:checked={onePerLine}
+				onchange={() => { copyStatus = 'idle'; }}
+				title="Show each errand on its own line"
+				aria-label="Show each errand on its own line"
+			/>
+		</label>
 		<button type="button" onclick={copyReport} disabled={loading}>{copyStatus === 'copied' ? 'Copied' : 'Copy as text'}</button>
 		<button type="button" onclick={openSnapshot} disabled={loading}>Open HTML snapshot</button>
 	</header>
 	<main>
 		{#if copyStatus === 'error'}<p role="alert">Could not copy the report.</p>{/if}
-		<TripStopsReportLines {plan} {loading} {errors} {groupInherited} />
+		<TripStopsReportLines {plan} {loading} {errors} {groupInherited} {onePerLine} />
 	</main>
 </div>
 
@@ -85,6 +95,8 @@ ${tripStopsReportCss}
 	.trip-report { min-height: 100dvh; background: #000; color: #fff; font: var(--report-font-size, 14px)/1.6 ui-monospace, monospace; }
 	header { position: sticky; top: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding: 0.65rem max(4px, env(safe-area-inset-right)) 0.65rem max(4px, env(safe-area-inset-left)); border-bottom: 1px solid #333; background: #000; }
 	h1 { flex: 1; margin: 0; color: #cba6f7; font-size: 1.15em; }
+	.one-per-line-toggle { display: inline-flex; align-items: center; justify-content: center; border: 1px solid #585b70; border-radius: 6px; padding: 0.3rem 0.45rem; cursor: pointer; }
+	.one-per-line-toggle input { margin: 0; width: 1rem; height: 1rem; accent-color: #cba6f7; cursor: pointer; }
 	button { color: #cba6f7; background: transparent; border: 1px solid #585b70; border-radius: 6px; padding: 0.3rem 0.55rem; cursor: pointer; }
 	button:disabled { opacity: 0.6; cursor: default; }
 	main { padding: 1rem max(4px, env(safe-area-inset-right)) 2rem max(4px, env(safe-area-inset-left)); }
