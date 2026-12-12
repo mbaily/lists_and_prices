@@ -25,7 +25,7 @@ function stopLine(name: string, errands: readonly Errand[], groupInherited = tru
 }
 
 export function tripStopsReportLines(plan: Pick<DayPlan, 'stops' | 'needsPlace' | 'unavailable'>, groupInherited = true): TripStopsReportRow[] {
-	const lines = plan.stops.map(stop => stopLine(stop.name, stop.errands, groupInherited));
+	const lines = plan.stops.map(stop => stopLine(stop.visitNumber ? `${stop.name} · visit ${stop.visitNumber}` : stop.name, stop.errands, groupInherited));
 	const unassigned = [...plan.needsPlace, ...plan.unavailable];
 	if (unassigned.length > 0) lines.push(stopLine('Unassigned', unassigned, groupInherited));
 	return lines;

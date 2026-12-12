@@ -136,3 +136,47 @@ test('a visit rules a place out only for active legs', () => {
         assert.ok(lines.some(line => line.endsWith(`${id}#3…`)), 'the last leg can still go to a Coles');
     } finally { app.dispose(); }
 });
+
+test('destination with ordinary errands stays one stop when not explicitly ordered before pickup', () => {
+    const { app, list, plan, summary } = setup();
+    try {
+        const move1 = app.data.createItem(list, 'Move Sharpie #loyolacrt -> #hawkerst');
+        const move2 = app.data.createItem(list, 'Move Tape #loyolacrt -> #hawkerst');
+        const pens = app.data.createItem(list, 'Pens #hawkerst');
+        const paper = app.data.createItem(list, 'Paper #hawkerst');
+        // Without a saved order, suggestStops puts Hawker St first because it covers more errands;
+        // orderMoveLegs should move Hawker St after Loyola Crt as one stop rather than splitting it.
+        const defaultPlan = plan();
+        assert.equal(defaultPlan.stops.length, 2);
+        assert.equal(defaultPlan.stops[0].key, 'loyola');
+        assert.equal(defaultPlan.stops[1].key, 'hawker');
+        assert.equal(defaultPlan.stops[1].visitNumber, undefined);
+        assert.deepEqual(
+            defaultPlan.stops[1].errands.map(e => e.leg ? `${e.leg.sourceId}#${e.leg.index + 1}` : e.item.id).sort(),
+            [`${move1}#2`, `${move2}#2`, paper, pens].sort()
+        );
+        // Same when Hawker St was already in saved order, but the pickup stop is new (not in order).
+        const partialOrder = plan({ order: ['hawker'] });
+        assert.equal(partialOrder.stops.length, 2);
+        assert.deepEqual(partialOrder.stops.map(s => s.key), ['loyola', 'hawker']);
+        // Multi-hop chain without cycles resolves in one visit per stop: loyola -> hawker -> coles.
+        const hop = app.data.createItem(list, 'Deliver box #hawkerst -> #coles');
+        const bread = app.data.createItem(list, 'Bread #coles');
+        const chainPlan = plan();
+        assert.deepEqual(chainPlan.stops.map(s => s.key), ['loyola', 'hawker', 'coles-a']);
+        assert.ok(!chainPlan.stops.some(s => s.visitNumber !== undefined));
+        void hop; void bread;
+    } finally { app.dispose(); }
+});
+
+test('multiple waiting legs at a stop dragged before pickup move together without an orphan visit 2', () => {
+    const { app, list, plan, summary } = setup();
+    try {
+        const move1 = app.data.createItem(list, 'Move Sharpie #loyolacrt -> #hawkerst');
+        const move2 = app.data.createItem(list, 'Move Tape #loyolacrt -> #hawkerst');
+        const result = plan({ order: ['hawker', 'loyola'] });
+        assert.deepEqual(summary(result), [`loyola: ${move1}#1 ${move2}#1`, `hawker: ${move1}#2… ${move2}#2…`]);
+        assert.equal(result.stops[1].visitNumber, undefined);
+        assert.equal(result.stops[1].repeatOf, undefined);
+    } finally { app.dispose(); }
+});
