@@ -5,7 +5,7 @@
 		calendarQueryRange, isImportantOccurrence, calendarSectionRows,
 		type CalendarOccurrence, type CalendarSection
 	} from '$lib/calendarInclude';
-	import { simpleTodoPageUrl, simpleTodoApiUrl } from '$lib/simpleTodo';
+	import { simpleTodoPageUrl, fetchSimpleTodoApi } from '$lib/simpleTodo';
 	import type { CalendarInlineEntry, IncludeView } from '$lib/includeView';
 	import { calendarIncludeEntries } from '$lib/includeEntries';
 	import IncludeCheckbox from './IncludeCheckbox.svelte';
@@ -85,14 +85,14 @@
 		error = '';
 		const { start, end } = calendarQueryRange(selected, today);
 		try {
-			const url = simpleTodoApiUrl('api/calendar/events', base);
-			url.searchParams.set('start_date', start);
-			url.searchParams.set('end_date', end);
-			const credentials = typeof location !== 'undefined' && url.origin !== location.origin ? 'include' : 'same-origin';
-			const response = await fetch(url, { credentials, cache: 'no-store', signal: request.signal });
-			if (response.status === 401 || response.status === 403) throw new Error('Sign in to Simple Todo to view calendar events.');
-			if (!response.ok) throw new Error('Calendar service is unavailable.');
-			const rawText = await response.text();
+			const query = new URLSearchParams({ start_date: start, end_date: end }).toString();
+			const rawText = await fetchSimpleTodoApi(`calendar/events?${query}`, `api/calendar/events?${query}`, {
+				base,
+				signal: request.signal,
+				authErrorMessage: 'Sign in to Simple Todo to view calendar events.',
+				sessionErrorMessage: 'Sign in again to view calendar events.',
+				unavailableMessage: 'Calendar service is unavailable.'
+			});
 			if (request.signal.aborted) return;
 			if (hasLoaded && rawText === lastChecksum) {
 				writeIncludeCache(cacheScope, 'calendar:' + currentKey, lastValue, rawText, today);

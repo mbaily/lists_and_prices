@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { base } from '$app/paths';
 	import { billSections, billSectionRows, billLine, type BillSection } from '$lib/billsInclude';
-	import { simpleTodoApiUrl } from '$lib/simpleTodo';
+	import { fetchSimpleTodoApi } from '$lib/simpleTodo';
 	import type { IncludeView } from '$lib/includeView';
 	import { billIncludeEntries } from '$lib/includeEntries';
 	import IncludeText from './IncludeText.svelte';
@@ -52,12 +52,13 @@
 		}
 		error = '';
 		try {
-			const url = simpleTodoApiUrl('api/bills?show_inactive=1', base);
-			const credentials = typeof location !== 'undefined' && url.origin !== location.origin ? 'include' : 'same-origin';
-			const response = await fetch(url, { credentials, cache: 'no-store', signal: request.signal });
-			if (response.status === 401 || response.status === 403) throw new Error('Sign in to Simple Todo to view bills.');
-			if (!response.ok) throw new Error('Bills service is unavailable.');
-			const rawText = await response.text();
+			const rawText = await fetchSimpleTodoApi('bills?show_inactive=1', 'api/bills?show_inactive=1', {
+				base,
+				signal: request.signal,
+				authErrorMessage: 'Sign in to Simple Todo to view bills.',
+				sessionErrorMessage: 'Sign in again to view bills.',
+				unavailableMessage: 'Bills service is unavailable.'
+			});
 			if (request.signal.aborted) return;
 			if (hasLoaded && rawText === lastChecksum) {
 				writeIncludeCache(cacheScope, 'bills', lastValue, rawText, today);

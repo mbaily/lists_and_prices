@@ -36,6 +36,7 @@ import { createOfflineSyncRouter } from './offline-sync.ts';
 import { readPublicBasePath, secureCookies, tlsEnabled } from './deployment-config.ts';
 import { preparePersistentDocuments } from './persistence.ts';
 import { DokuWikiTokens, DokuWikiWriter, createDokuWikiRouter } from './dokuwiki.ts';
+import { createSimpleTodoRouter, readSimpleTodoProxyConfig } from './simple-todo-proxy.ts';
 
 // better-sqlite3 is a CJS module; use createRequire to import it from ESM.
 const require = createRequire(import.meta.url);
@@ -233,6 +234,7 @@ app.use('/api/tasks', createTaskRouter(sessions, documents, {
 	bindDestination: (tokenHash, listId) => bindTaskDestination(storagePaths.taskTokensFile, tokenHash, listId),
 	userExists: username => Boolean(readHtpasswdHash(fs.readFileSync(HTPASSWD_FILE, 'utf8'), username))
 }));
+app.use('/api/simple-todo', createSimpleTodoRouter(sessions, readSimpleTodoProxyConfig(process.env)));
 app.use('/api', createAuthRouter(sessions, secureCookies(process.env.SESSION_COOKIE_SECURE, useTls), `${publicBasePath}/`));
 
 // Serve built SPA

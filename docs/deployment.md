@@ -135,3 +135,36 @@ snapshot without `.htpasswd`, and starts it again on success or failure. Use
 `--offline` only when all writers are already stopped, supplying the same path
 environment as the server. Keep token-issuing commands stopped during either
 backup procedure. No existing backup directory is overwritten.
+
+## Simple Todo server-side Bearer proxy
+
+By default, bills and calendar includes (`[[bills:...]]`, `[[calendar:...]]`)
+fetch Simple Todo directly from the browser. When Simple Todo has authentication
+enabled, browsers without an active Simple Todo session (including iOS Home
+Screen PWAs, which have an isolated cookie store) receive a `401` Basic Auth
+challenge on `/simple_todo/api/*`.
+
+To let Lists & Prices proxy those read-only API calls server-side using Simple
+Todo's scoped Bearer keys (so you only sign in to Lists & Prices), configure
+these variables in the Lists & Prices service environment (for example, a
+root-only systemd `EnvironmentFile` referenced from a drop-in):
+
+```ini
+SIMPLE_TODO_SERVER_URL=http://127.0.0.1:8000
+SIMPLE_TODO_USER=your-lists-username
+SIMPLE_TODO_BILLS_API_KEY=...
+SIMPLE_TODO_CALENDAR_API_KEY=...
+```
+
+- `SIMPLE_TODO_SERVER_URL` is the `http://` or `https://` base URL that the
+  Lists & Prices Node server uses to reach Simple Todo (for example, Simple
+  Todo's local loopback port).
+- `SIMPLE_TODO_USER` is the Lists & Prices username allowed to use the
+  configured Bearer keys (optional per-scope overrides: `SIMPLE_TODO_BILLS_USER`,
+  `SIMPLE_TODO_CALENDAR_USER`). Each scope fails closed if its user, key or
+  server URL is missing.
+- `SIMPLE_TODO_BILLS_API_KEY` and `SIMPLE_TODO_CALENDAR_API_KEY` are the raw
+  Bearer keys whose SHA-256 digests are configured in Simple Todo's
+  `SIMPLE_TODO_BILLS_API_KEY_SHA256` and `SIMPLE_TODO_CALENDAR_API_KEY_SHA256`.
+- Unconfigured scopes (or other Lists & Prices users) return `501` from
+  `/api/simple-todo/*` and fall back to the direct browser fetch.
