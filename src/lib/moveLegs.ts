@@ -69,13 +69,13 @@ export function sourceItemId(errand: Errand): string {
 const baseKey = (stop: DayStop) => stop.repeatOf ?? stop.key;
 
 /**
- * Puts each item's legs in order through the trip. A leg whose stop comes before its previous
- * leg's stop first moves its whole stop after the previous leg's stop when there is no later
- * covering stop, no move-leg dependency cycle, and either the user did not explicitly order the
- * two stops that way or every errand on that stop is waiting on an earlier leg. Otherwise the
- * leg moves to the first later stop that covers it, or to a repeat visit of its place placed
- * after the previous leg's stop (or where you dragged that repeat visit, if that still keeps
- * the order). Stops left without errands are dropped, except ones you added.
+ * Puts each item's legs in order through the trip while keeping each place to a single stop.
+ * A leg whose stop comes before its previous leg's stop first moves its whole stop after the
+ * previous leg's stop when there is no later covering stop, no move-leg dependency cycle, and
+ * either the user did not explicitly order the two stops that way or every errand on that stop
+ * is waiting on an earlier leg. If another later stop already covers the leg, the leg moves
+ * there. Otherwise the leg stays grouped under its existing single stop (never creating a
+ * duplicate repeat visit). Stops left without errands are dropped, except ones you added.
  */
 export function orderMoveLegs(plan: DayPlan, candidates: readonly NearbyStop[], order: readonly string[] = []): DayPlan {
     const stops: DayStop[] = plan.stops.map(stop => ({ ...stop, errands: [...stop.errands] }));
@@ -101,15 +101,20 @@ export function orderMoveLegs(plan: DayPlan, candidates: readonly NearbyStop[], 
 
     const savedPosition = new Map(order.map((key, index) => [key, index]));
     const stopForLeg = (leg: Errand) => stops.findIndex(stop => stop.errands.includes(leg));
-    const fitsExisting = (leg: Errand, from: DayStop, stop: DayStop) => baseKey(stop) === baseKey(from)
-        || (!!stop.location && !stop.repeatOf && (covers.get(leg.item.id)?.has(stop.location.id) ?? false));
+    const fitsLaterStop = (leg: Errand, from: DayStop, stop: DayStop) => stop !== from
+        && baseKey(stop) !== baseKey(from)
+        && !!stop.location
+        && !stop.repeatOf
+        && (covers.get(leg.item.id)?.has(stop.location.id) ?? false);
 
-    /** True when move-leg dependencies already require `start` to come before `goal` (so moving `start` after `goal` would form a cycle). */
-    function hasDependencyPath(start: DayStop, goal: DayStop): boolean {
+    /** True when earlier/other move-leg dependencies already require `start` to come before `goal`. */
+    function hasDependencyPath(start: DayStop, goal: DayStop, currentLeg: Errand): boolean {
         if (start === goal) return true;
         const outgoing = new Map<DayStop, Set<DayStop>>();
         for (const legs of legsBySource.values()) {
             for (let i = 0; i + 1 < legs.length; i++) {
+                // Ignore later return legs of the same item so its earlier legs can still order cleanly.
+                if (legs[i].leg!.sourceId === currentLeg.leg!.sourceId && legs[i].leg!.index >= currentLeg.leg!.index) continue;
                 const a = stopForLeg(legs[i]);
                 const b = stopForLeg(legs[i + 1]);
                 if (a < 0 || b < 0 || a === b) continue;
@@ -130,8 +135,8 @@ export function orderMoveLegs(plan: DayPlan, candidates: readonly NearbyStop[], 
         return false;
     }
 
-    // Phase 1: Move whole stops after their prerequisite stop whenever doing so avoids
-    // splitting a place into two visits without creating a cycle or overriding an explicit drag.
+    // Phase 1: Move whole stops after their prerequisite stop whenever doing so keeps legs
+    // in order without creating a cycle or overriding an explicit drag.
     const maxMoves = Math.max(1, stops.length * stops.length);
     for (let moveCount = 0; moveCount < maxMoves; moveCount++) {
         let moved = false;
@@ -143,13 +148,13 @@ export function orderMoveLegs(plan: DayPlan, candidates: readonly NearbyStop[], 
                 if (at >= previous) { previous = at; continue; }
                 const from = stops[at];
                 const prevStop = stops[previous];
-                const hasLaterCover = stops.some((stop, index) => index >= previous && fitsExisting(leg, from, stop));
+                const hasLaterCover = stops.some((stop, index) => index >= previous && fitsLaterStop(leg, from, stop));
                 if (hasLaterCover || from.repeatOf) { previous = at; continue; }
                 const userOrderedBefore = savedPosition.has(from.key)
                     && savedPosition.has(prevStop.key)
                     && savedPosition.get(from.key)! < savedPosition.get(prevStop.key)!;
                 const allBlockedLegs = from.errands.length > 0 && from.errands.every(errand => Boolean(errand.leg && !errand.leg.active));
-                const canMove = (!userOrderedBefore || (allBlockedLegs && !from.added)) && !hasDependencyPath(from, prevStop);
+                const canMove = (!userOrderedBefore || (allBlockedLegs && !from.added)) && !hasDependencyPath(from, prevStop, leg);
                 if (canMove) {
                     stops.splice(at, 1);
                     stops.splice(previous, 0, from);
@@ -163,8 +168,8 @@ export function orderMoveLegs(plan: DayPlan, candidates: readonly NearbyStop[], 
         if (!moved) break;
     }
 
-    // Phase 2: Resolve any remaining out-of-order legs (genuine cycles or explicit user order)
-    // by moving them to a later covering stop or inserting a repeat visit.
+    // Phase 2: If another later stop already in the trip covers an out-of-order leg, move the leg there.
+    // Never create duplicate repeat visits for the same place.
     const touched = new Set<DayStop>();
     for (const legs of legsBySource.values()) {
         let previous = -1;
@@ -173,40 +178,14 @@ export function orderMoveLegs(plan: DayPlan, candidates: readonly NearbyStop[], 
             if (at < 0) continue;
             if (at >= previous) { previous = at; continue; }
             const from = stops[at];
-            let target = stops.findIndex((stop, index) => index >= previous && fitsExisting(leg, from, stop));
-            if (target < 0) {
-                const visitNumber = 1 + stops.filter(stop => baseKey(stop) === baseKey(from)).length;
-                const key = `${baseKey(from)}~visit${visitNumber}`;
-                const repeat: DayStop = { ...from, key, errands: [], returnVisit: false, added: false, repeatOf: baseKey(from), visitNumber };
-                target = previous + 1;
-                const saved = savedPosition.get(key);
-                if (saved !== undefined) {
-                    const later = stops.findIndex((stop, index) => index >= target && (savedPosition.get(stop.key) ?? Infinity) > saved);
-                    target = later < 0 ? stops.length : later;
-                }
-                stops.splice(target, 0, repeat);
-            }
-            const source = stops.find(stop => stop.errands.includes(leg))!;
-            source.errands = source.errands.filter(errand => errand !== leg);
-            touched.add(source);
+            const target = stops.findIndex((stop, index) => index >= previous && fitsLaterStop(leg, from, stop));
+            if (target < 0) { previous = at; continue; }
+            from.errands = from.errands.filter(errand => errand !== leg);
+            touched.add(from);
             stops[target].errands.push(leg);
             previous = target;
         }
     }
 
-    // Phase 3: Drop empty touched stops and re-normalize repeat visit numbers if a first visit was dropped.
-    const remaining = stops.filter(stop => stop.errands.length > 0 || stop.added || !touched.has(stop));
-    const seenByBase = new Map<string, number>();
-    const normalized = remaining.map(stop => {
-        const base = baseKey(stop);
-        const count = (seenByBase.get(base) ?? 0) + 1;
-        seenByBase.set(base, count);
-        if (count === 1) {
-            if (!stop.repeatOf && stop.visitNumber === undefined) return stop;
-            const { repeatOf: _r, visitNumber: _v, ...rest } = stop;
-            return { ...rest, key: base };
-        }
-        return { ...stop, key: `${base}~visit${count}`, repeatOf: base, visitNumber: count };
-    });
-    return { ...plan, stops: normalized };
+    return { ...plan, stops: stops.filter(stop => stop.errands.length > 0 || stop.added || !touched.has(stop)) };
 }

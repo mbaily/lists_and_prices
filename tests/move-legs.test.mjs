@@ -52,9 +52,9 @@ test('a move errand shows at both places, pickup first', () => {
         assert.deepEqual(summary(plan()), [`loyola: ${id}#1`, `hawker: ${id}#2…`]);
         // Dragging Hawker St first cannot break the order: a stop holding only the drop-off moves after the pickup.
         assert.deepEqual(summary(plan({ order: ['hawker', 'loyola'] })), [`loyola: ${id}#1`, `hawker: ${id}#2…`]);
-        // A stop with other errands stays put, and the drop-off goes to a repeat visit.
+        // Even when dragged before the pickup, each place stays a single stop with all its errands grouped together.
         const pens = app.data.createItem(list, 'Pens #hawkerst');
-        assert.deepEqual(summary(plan({ order: ['hawker', 'loyola'] })), [`hawker: ${pens}`, `loyola: ${id}#1`, `hawker~visit2: ${id}#2…`]);
+        assert.deepEqual(summary(plan({ order: ['hawker', 'loyola'] })), [`hawker: ${id}#2… ${pens}`, `loyola: ${id}#1`]);
     } finally { app.dispose(); }
 });
 
@@ -66,26 +66,23 @@ test('without arrows, several place tags still mean any one of them', () => {
     } finally { app.dispose(); }
 });
 
-test('there and back again visits the first place twice', () => {
+test('there and back again keeps each place as a single stop', () => {
     const { app, list, plan, summary } = setup();
     try {
         const id = app.data.createItem(list, 'Borrow drill #loyolacrt -> #hawkerst -> #loyolacrt');
         const result = plan();
-        assert.deepEqual(summary(result), [`loyola: ${id}#1`, `hawker: ${id}#2…`, `loyola~visit2: ${id}#3…`]);
-        const repeat = result.stops[2];
-        assert.equal(repeat.repeatOf, 'loyola');
-        assert.equal(repeat.visitNumber, 2);
-        assert.equal(repeat.name, 'Loyola Crt');
+        assert.deepEqual(summary(result), [`loyola: ${id}#1 ${id}#3…`, `hawker: ${id}#2…`]);
+        assert.ok(result.stops.every(stop => stop.repeatOf === undefined && stop.visitNumber === undefined));
     } finally { app.dispose(); }
 });
 
-test('opposite moves need a repeat visit', () => {
+test('opposite moves keep each place as a single stop with all its legs grouped', () => {
     const { app, list, plan, summary } = setup();
     try {
         const x = app.data.createItem(list, 'X #loyolacrt -> #hawkerst');
         const y = app.data.createItem(list, 'Y #hawkerst -> #loyolacrt');
         const lines = summary(plan({ order: ['loyola', 'hawker'] }));
-        assert.deepEqual(lines, [`loyola: ${x}#1`, `hawker: ${x}#2… ${y}#1`, `loyola~visit2: ${y}#2…`]);
+        assert.deepEqual(lines, [`loyola: ${x}#1 ${y}#2…`, `hawker: ${x}#2… ${y}#1`]);
     } finally { app.dispose(); }
 });
 
@@ -131,9 +128,10 @@ test('a visit rules a place out only for active legs', () => {
         const active = first.errands.filter(errand => !errand.leg || errand.leg.active).map(errand => errand.item.id);
         app.data.markNearbyStopVisited(first.key, first.name, active);
         const lines = summary(plan());
-        assert.equal(lines[0], `coles-b: ${id}#1`, 'pickup moves to the other Coles');
+        assert.ok(lines[0].startsWith(`coles-b: ${id}#1`), 'pickup moves to the other Coles');
         assert.ok(lines.includes(`hawker: ${id}#2…`));
-        assert.ok(lines.some(line => line.endsWith(`${id}#3…`)), 'the last leg can still go to a Coles');
+        assert.ok(lines.some(line => line.includes(`${id}#3…`)), 'the last leg can still go to a Coles');
+        assert.ok(!lines.some(line => line.includes('~visit')), 'no repeat visits are created');
     } finally { app.dispose(); }
 });
 

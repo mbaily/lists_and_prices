@@ -366,6 +366,14 @@ test('typed places ignore case, extra spaces and punctuation and merge with save
         result = plan([hawkerSaved], { customLocations: [hawkerSaved] });
         assert.equal(result.stops.length, 1);
         assert.equal(result.stops[0].returnVisit, true);
+
+        // Two saved locations with the same normalized name merge into a single stop.
+        const hawkerDup = { id: 'custom-hawker-2', name: 'hawker st.', tags: ['hardware'], latitude: -37.75, longitude: 145.0 };
+        const nails = app.data.createItem(list, 'Nails #hardware');
+        result = plan([hawkerSaved, hawkerDup], { customLocations: [hawkerSaved, hawkerDup] });
+        assert.equal(result.stops.length, 1);
+        assert.ok(result.stops[0].errands.some(errand => errand.item.id === nails));
+        assert.ok(result.stops[0].errands.some(errand => errand.item.id === bread));
     } finally { app.dispose(); }
 });
 

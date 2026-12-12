@@ -110,18 +110,28 @@ export function planDayStops({ stops, errands, isLocationOptional, places, visit
     const again = suggestStops(againStops, fresh.unavailable);
 
     // A place already in the plan for new errands also takes its return errands: you are going there anyway.
-    const planned: DayStop[] = [...chosen, ...fresh.suggested.map(stop => fromNearby(stop, false))];
-    for (const stop of again.suggested) {
-        const existing = planned.find(entry => entry.key === stop.location.id);
-        if (existing) existing.errands = [...existing.errands, ...stop.errands];
-        else planned.push(fromNearby(stop, true));
-    }
-
+    // Merge any stops with the same normalized place name so each place appears at most once.
+    const planned: DayStop[] = [];
     const plannedByName = new Map<string, DayStop>();
-    for (const stop of planned) {
+    const addPlanned = (stop: DayStop) => {
         const norm = normalizePlaceName(stop.name);
-        if (!plannedByName.has(norm)) plannedByName.set(norm, stop);
-    }
+        const existing = planned.find(entry => entry.key === stop.key) ?? plannedByName.get(norm);
+        if (existing) {
+            for (const errand of stop.errands) {
+                if (!existing.errands.some(entry => entry.item.id === errand.item.id)) {
+                    existing.errands = [...existing.errands, errand];
+                }
+            }
+            if (!stop.returnVisit) existing.returnVisit = false;
+            if (stop.added) existing.added = true;
+            return;
+        }
+        planned.push(stop);
+        plannedByName.set(norm, stop);
+    };
+    for (const stop of chosen) addPlanned(stop);
+    for (const stop of fresh.suggested) addPlanned(fromNearby(stop, false));
+    for (const stop of again.suggested) addPlanned(fromNearby(stop, true));
     const customByName = new Map<string, RetailLocation>();
     for (const location of customLocations) {
         const norm = normalizePlaceName(location.name);
