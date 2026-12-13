@@ -446,8 +446,8 @@
 				</div>
 				<div class="toolbar-divider"></div>
 				<div class="btn-group">
-					<button type="button" class="tb-btn tb-btn-link" onclick={openLinkModal} title="Insert link to Wiki page, Todo, Subnote or List">
-						🔗 Link
+					<button type="button" class="tb-btn tb-btn-link" onclick={openLinkModal} aria-label="Insert link" title="Insert link to Wiki page, Todo, Subnote or List">
+						🔗
 					</button>
 				</div>
 			</div>
