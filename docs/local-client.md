@@ -16,7 +16,7 @@ It installs missing project dependencies, builds a missing frontend, and generat
 the local executable launcher with that machine's paths. Generated files stay out
 of Git. Extra arguments are forwarded, for example
 `./local_client_run.sh --data-dir ./my-data` or `./local_client_run.sh --no-serve`.
-Use `./local_client_run.sh --export-yjs` to export existing local data and exit.
+Use `./local_client_run.sh --export-yjs` to export the Default workspace and exit.
 When invoked by an absolute path from another directory, it still puts the
 generated launcher and default data directory in your working directory.
 
@@ -93,9 +93,15 @@ ignore rules yourself. Nothing is automatically committed.
 
 | File | Contents |
 | --- | --- |
-| `yjs.sqlite` | Original binary Yjs updates, account configuration, local sessions, upstream session cookie and local password hash |
-| `document.yjs` | Optional binary Yjs export, created only by `--export-yjs`, with document identities and saved history retained |
+| `yjs.sqlite` | Default workspace updates, account configuration, local sessions, upstream session cookie and local password hash |
+| `workspaces/directory/yjs.sqlite` | Workspace names, folder tree and Trash |
+| `workspaces/<uuid>/yjs.sqlite` | Data and history for a workspace opened on this relay |
+| `document.yjs` | Optional Default workspace Yjs export, created only by `--export-yjs`, with document identities and saved history retained |
 | `.gitignore` | Keeps generated storage out of Git |
+
+The relay syncs Default, the directory and each cached workspace independently.
+A workspace created elsewhere is cached when first opened through the laptop.
+Copy the whole data directory to retain all cached workspaces.
 
 SQLite transactions commit local updates before the client acknowledges them.
 SQLite alone contains all document data needed for startup and synchronization.
@@ -120,6 +126,9 @@ After a restart the displayed time initially reflects that last persisted state
 confirmation, until another successful exchange updates it in memory.
 
 ## Explicit Yjs export
+
+The standard command exports Default. To export a different cached workspace,
+use its `workspaces/<uuid>` directory as the argument to `--data-dir`.
 
 Stop the client, then create or refresh the default export:
 

@@ -1,3 +1,4 @@
+import { DEFAULT, DIRECTORY, isWorkspaceId, roomName } from '../src/lib/workspaceId.ts';
 import { EventEmitter } from 'node:events';
 import type { IncomingMessage, Server as HttpServer } from 'node:http';
 import type { Server as HttpsServer } from 'node:https';
@@ -10,10 +11,13 @@ const MAX_TIMER_MS = 2_147_483_647;
 
 export function authorizedDocName(url: string | undefined, username: string): string | null {
 	if (!url || !isValidUsername(username) || /[\u0000-\u0020\u007f#\\]/.test(url)) return null;
-	const docName = `yjs/pnl-${username}`;
+	const path = url.split('?', 1)[0];
+	const id = path.includes(':') ? path.slice(path.indexOf(':') + 1) : DEFAULT;
+	if (id !== DEFAULT && id !== DIRECTORY && !isWorkspaceId(id)) return null;
+	const docName = `yjs/${roomName(username, id)}`;
 	// Compare the raw path, not a URL-normalized/decoded alias. Queries are not room identity.
 	// y-websocket's historical default is req.url.slice(1).split('?')[0], including "yjs/".
-	return url.split('?', 1)[0] === `/${docName}` ? docName : null;
+	return path === `/${docName}` ? docName : null;
 }
 
 export function authorizeYjsUpgrade(sessions: SessionStore, req: Pick<IncomingMessage, 'url' | 'headers'>) {

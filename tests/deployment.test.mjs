@@ -27,6 +27,7 @@ function fixture(t) {
         writeFileSync(path.join(base, 'src/lib/folderDefaultItems.ts'), base === source ? 'new shared module' : 'old shared module');
         writeFileSync(path.join(base, 'src/lib/syncProtocol.ts'), base === source ? 'new sync protocol' : 'old sync protocol');
     }
+    writeFileSync(path.join(source, 'src/lib/workspaceId.ts'), 'workspace identifiers');
     writeFileSync(path.join(source, 'src/lib/unrelated.ts'), 'not deployed');
     writeFileSync(path.join(dest, 'build/old-hashed.js'), 'old asset');
     const sync = (extra = '') => execFileSync('bash', ['-c', 'set -euo pipefail; source "$1/scripts/deploy-runtime.sh"; sync_runtime "$2" "$3" ' + extra, 'probe', root, source, dest], { env, encoding: 'utf8' });
@@ -113,6 +114,7 @@ test('runtime copy preserves live data, secrets and old frontend assets', t => {
     assert.equal(readFileSync(path.join(f.dest, 'build/old-hashed.js'), 'utf8'), 'old asset');
     assert.equal(readFileSync(path.join(f.dest, 'src/lib/folderDefaultItems.ts'), 'utf8'), 'new shared module');
     assert.equal(readFileSync(path.join(f.dest, 'src/lib/syncProtocol.ts'), 'utf8'), 'new sync protocol');
+    assert.equal(readFileSync(path.join(f.dest, 'src/lib/workspaceId.ts'), 'utf8'), 'workspace identifiers');
     assert.ok(!readdirSync(path.join(f.dest, 'src/lib')).includes('unrelated.ts'));
 });
 
@@ -132,6 +134,7 @@ test('runtime copy supports installations and rollback backups without shared mo
     f.sync();
     assert.equal(readFileSync(path.join(f.dest, 'src/lib/folderDefaultItems.ts'), 'utf8'), 'new shared module');
     assert.equal(readFileSync(path.join(f.dest, 'src/lib/syncProtocol.ts'), 'utf8'), 'new sync protocol');
+    assert.equal(readFileSync(path.join(f.dest, 'src/lib/workspaceId.ts'), 'utf8'), 'workspace identifiers');
     rmSync(path.join(f.source, 'src'), { recursive: true });
     f.sync();
     assertPrivateData(f.dest);

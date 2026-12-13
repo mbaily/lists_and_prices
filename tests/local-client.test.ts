@@ -367,7 +367,8 @@ test('generated launcher starts from an arbitrary working directory and keeps al
 	await start(['--server', base, '--username', 'alice', '--password-file', password, '--no-serve', '--insecure']);
 	await until(() => output.includes('Upstream confirmed.'));
 	await stop();
-	assert.deepEqual((await readdir(path.join(directory, 'lists-local-data'))).sort(), ['.gitignore', 'yjs.sqlite']);
+	assert.deepEqual((await readdir(path.join(directory, 'lists-local-data'))).sort(), ['.gitignore', 'workspaces', 'yjs.sqlite']);
+	assert.deepEqual((await readdir(path.join(directory, 'lists-local-data', 'workspaces', 'directory'))).sort(), ['.gitignore', 'yjs.sqlite']);
 	// Export is local-only: it needs neither a reachable server nor credentials.
 	const exportCommand = (args: string[]) => new Promise<void>((resolve, reject) => {
 		const command = spawn(path.join(root, 'local_client_run.sh'), ['--export-yjs', ...args], { cwd: directory, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -453,4 +454,39 @@ test('local host proxies /simple_todo requests to configured Simple Todo URL', a
 	const unconfPort = (unconfiguredHost.server.address() as { port: number }).port;
 	const unconfRes = await fetch(`http://127.0.0.1:${unconfPort}/simple_todo/api/calendar/events`);
 	assert.equal(unconfRes.status, 503);
+});
+
+test('laptop keeps directory and workspace replication separate from Default across restarts', async t => {
+	const directory = await mkdtemp(path.join(tmpdir(), 'lists workspace relay '));
+	const storage = new LocalStorage(directory);
+	storage.set('passwordHash', bcrypt.hashSync('test-only', 4));
+	const open = () => createLocalHost({ storage, username: 'alice', status: () => ({}) });
+	let host = open();
+	t.after(async () => { await host.close(); storage.close(); await rm(directory, { recursive: true, force: true }); });
+	host.server.listen(0, '127.0.0.1'); await once(host.server, 'listening');
+	const server = `http://127.0.0.1:${(host.server.address() as { port: number }).port}`;
+	const cookie = await loginUpstream(server, 'alice', 'test-only');
+	const id = crypto.randomUUID();
+	for (const workspace of ['directory', id]) {
+		const disk = new LocalStorage(path.join(directory, 'client', workspace));
+		const doc = new Y.Doc({ gc: false });
+		doc.on('update', update => disk.append(update));
+		const relay = new UpstreamSync({ server, username: 'alice', cookie, doc, workspace, storage: disk });
+		try {
+			doc.getText('probe').insert(0, workspace);
+			await relay.sync();
+			assert.equal(relay.status.pending, false);
+			assert.equal(host.getRoom(workspace).doc.getText('probe').toString(), workspace);
+			relay.start();
+			await until(() => relay.provider.synced);
+			host.getRoom(workspace).doc.getText('probe').insert(0, 'remote ');
+			await until(() => doc.getText('probe').toString() === 'remote ' + workspace);
+		} finally { await relay.close(); doc.destroy(); disk.close(); }
+	}
+	await host.close();
+	host = open();
+	assert.equal(host.doc.getText('probe').toString(), '');
+	for (const workspace of ['directory', id]) {
+		assert.equal(host.getRoom(workspace).doc.getText('probe').toString(), 'remote ' + workspace);
+	}
 });

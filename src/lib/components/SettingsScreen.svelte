@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
+	import { appUrl } from '$lib/urls';
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { settings, updateSettings } from '$lib/settings.svelte';
 	import { exportBackup, importBackup, parseBackup, readFolders, type BackupFile } from '$lib/data';
@@ -186,6 +188,10 @@
 	{/if}
 
 	<div class="content">
+		<section>
+			<button class="action-btn" onclick={() => goto(appUrl('/?workspaces'))}>Workspaces</button>
+			<p class="hint">Switch workspaces or organise them into folders.</p>
+		</section>
 		<section><OfflineSettings /></section>
 		<section>
 			<h2>Help</h2>
@@ -410,7 +416,7 @@
 
 		<section>
 			<h2>Backup &amp; Restore</h2>
-			<p class="hint">Includes formatted notes, folder templates, named checkboxes, journal settings, saved locations, errand state and stored spreadsheet cells. Device settings, destination marks and Version History are separate.</p>
+			<p class="hint">Backup and restore apply to the active workspace only. Includes formatted notes, folder templates, named checkboxes, journal settings, saved locations, errand state and stored spreadsheet cells. Device settings, destination marks and Version History are separate.</p>
 			<button class="action-btn" disabled={!idbSynced.done} onclick={downloadBackup}>⬇ Download backup</button>
 			{#if backupError}<p class="restore-err" role="alert">{backupError}</p>{/if}
 

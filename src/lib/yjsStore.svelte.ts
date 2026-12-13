@@ -1,9 +1,11 @@
 /**
  * Central Yjs document and provider setup.
- * One Y.Doc per authenticated user, keyed by username.
+ * One active workspace and an optional account directory.
  * Synced via y-websocket; persisted locally in the existing y-indexeddb database format.
  */
 import * as Y from 'yjs';
+import { DEFAULT, DIRECTORY, isWorkspaceId, roomName } from './workspaceId';
+import { readDirectory } from './workspaces';
 import { LocalPersistence } from './localPersistence';
 import { auth } from './auth.svelte';
 import { appUrl } from './urls';
@@ -31,6 +33,63 @@ let _doc: Y.Doc | null = null;
 let _wsProvider: WebsocketProvider | null = null;
 let _idbProvider: LocalPersistence | null = null;
 let _username: string | null = null;
+export const workspace = $state({ active: DEFAULT, createdHere: false, revision: 0, ready: false, error: '' });
+let directory: { doc: Y.Doc; disk: LocalPersistence; socket: WebsocketProvider } | null = null;
+const selectionKey = (username: string) => `pnl_workspace:${username}`;
+
+const waitingKey = (user: string, id: string) => `pnl_waiting:${user}:${id}`;
+
+export function openDirectory(wsUrl: string) {
+	if (!_username || directory) return;
+	const name = roomName(_username, DIRECTORY);
+	const doc = new Y.Doc();
+	const disk = new LocalPersistence(name, doc);
+	const socket = new WebsocketProvider(wsUrl, name, doc, { connect: false });
+	directory = { doc, disk, socket };
+	disk.on('synced', () => {
+		if (directory?.doc !== doc) return;
+		workspace.ready = true;
+		syncState.pending ||= disk.pendingSync;
+		workspace.revision++;
+		if (syncState.automatic && !auth.needsLogin) socket.connect();
+		scheduleSync(0);
+	});
+	disk.on('error', () => {
+		if (directory?.doc === doc) workspace.error = 'Could not save the workspace directory on this device.';
+	});
+	doc.on('update', () => {
+		if (directory?.doc !== doc) return;
+		workspace.revision++;
+		if (workspace.ready) {
+			syncState.pending = true;
+			if (syncState.status === 'synced') syncState.status = 'connecting';
+			scheduleSync();
+		}
+	});
+}
+
+export function directoryDoc() {
+	if (!directory || !workspace.ready) throw new Error('Workspace directory is still loading.');
+	return directory.doc;
+}
+
+// An empty local cache is only known to be a blank workspace on its creator's device.
+export function rememberNewWorkspace(id: string) {
+	if (_username) localStorage.setItem(`pnl_new:${roomName(_username, id)}`, '1');
+}
+
+export async function selectWorkspace(id: string) {
+	const doc = directoryDoc();
+	const user = _username;
+	if (!user || !_idbProvider || !directory) throw new Error('Sign in to switch workspaces.');
+	await Promise.all([_idbProvider.flush(), directory.disk.flush()]);
+	if (directory?.doc !== doc || !readDirectory(doc).some(e => e.id === id && !e.deleted && e.kind === 'workspace'))
+		throw new Error('This workspace is unavailable.');
+	// Leave a durable reminder for automatic or manual sync after an offline switch.
+	if (_idbProvider.pendingSync) localStorage.setItem(waitingKey(user, workspace.active), crypto.randomUUID());
+	localStorage.setItem(selectionKey(user), id);
+}
+
 let _syncTimer: ReturnType<typeof setTimeout> | undefined;
 let _syncRequest: Promise<void> | null = null;
 let _syncAbort: AbortController | null = null;
@@ -82,6 +141,12 @@ export function initYjs(username: string, wsUrl: string) {
 	_stopNoteNames = observeNoteNames(doc);
 
 	_username = username;
+	let selected: string | null = null;
+	try { selected = localStorage.getItem(selectionKey(username)); } catch { /* Default */ }
+	workspace.active = isWorkspaceId(selected) ? selected : DEFAULT;
+	const room = roomName(username, workspace.active);
+	try { workspace.createdHere = localStorage.getItem(`pnl_new:${room}`) === '1'; }
+	catch { workspace.createdHere = false; }
 	try { syncState.target = localStorage.getItem(`pnl_sync_target:${username}`) === 'laptop' ? 'laptop' : 'server'; }
 	catch { syncState.target = 'server'; }
 	try { syncState.automatic = localStorage.getItem(syncKey(username)) !== 'manual'; }
@@ -91,14 +156,14 @@ export function initYjs(username: string, wsUrl: string) {
 	localSaveState.status = 'loading';
 	localSaveState.error = null;
 	const tIdbStart = performance.now();
-	const persistence = new LocalPersistence(`pnl-${username}`, doc);
+	const persistence = new LocalPersistence(room, doc);
 	_idbProvider = persistence;
 	persistence.on('synced', () => {
 		if (_doc !== doc) return;
 		cacheState.loadMs = Math.round(performance.now() - tIdbStart);
 		idbSynced.done = true;
 		localSaveState.status = 'saved';
-		syncState.pending = persistence.pendingSync;
+		syncState.pending = persistence.pendingSync || !!directory?.disk.pendingSync;
 		syncState.lastSyncAt = persistence.lastSyncAt;
 		syncState.hasServerState = persistence.lastSyncAt !== null;
 		docState.version++;
@@ -134,7 +199,7 @@ export function initYjs(username: string, wsUrl: string) {
 		localSaveState.error = error instanceof Error ? error.message : 'Could not save on this device.';
 	});
 
-	_wsProvider = new WebsocketProvider(wsUrl, `pnl-${username}`, doc, { connect: false });
+	_wsProvider = new WebsocketProvider(wsUrl, room, doc, { connect: false });
 	syncState.status = syncState.automatic ? 'connecting' : 'paused';
 	doc.on('update', () => { if (_doc === doc) docState.version++; });
 	_wsProvider.on('status', ({ status }: { status: string }) => {
@@ -198,6 +263,13 @@ export function undoLastAction(): boolean {
 }
 
 export function destroyYjs() {
+	if (directory) {
+		directory.socket.destroy();
+		void directory.disk.destroy().catch(console.warn);
+		directory.doc.destroy();
+		directory = null;
+	}
+	Object.assign(workspace, { active: DEFAULT, createdHere: false, ready: false, error: '', revision: 0 });
 	clearTimeout(_syncTimer);
 	_syncTimer = undefined;
 	_syncAbort?.abort();
@@ -252,11 +324,13 @@ export function reconnectYjs() {
 	if (!idbSynced.done) return;
 	if (!syncState.automatic || auth.needsLogin) {
 		_wsProvider?.disconnect();
+		directory?.socket.disconnect();
 		syncState.status = auth.needsLogin ? 'auth-required' : 'paused';
 		return;
 	}
 	_wsProvider?.disconnect();
 	_wsProvider?.connect();
+	if (workspace.ready) directory?.socket.connect();
 }
 
 export function setAutomaticSync(automatic: boolean) {
@@ -285,7 +359,7 @@ export function refreshSyncPreference() {
 
 export async function saveLocalData() {
 	if (!_idbProvider) return;
-	try { await _idbProvider.flush(); }
+	try { await Promise.all([_idbProvider.flush(), directory?.disk.flush()]); }
 	catch { /* The persistence error event supplies the visible save error. */ }
 }
 
@@ -306,16 +380,17 @@ export function syncNow(): Promise<void> {
 	const current = () => _doc === doc && !controller.signal.aborted;
 	syncState.syncing = true;
 	syncState.error = null;
-	const exchange = async (path: `/${string}`, vector: Uint8Array, update?: Uint8Array) => {
+	const exchange = async (path: `/${string}`, vector: Uint8Array, update?: Uint8Array, id = workspace.active) => {
 		const response = await fetch(appUrl(path), {
 			method: 'POST', headers: { 'Content-Type': 'application/octet-stream' },
-			body: encodeSyncMessage(username, vector, update), signal: controller.signal,
+			body: encodeSyncMessage(username, vector, update, id), signal: controller.signal,
 			cache: 'no-store'
 		});
 		if (!current()) throw new DOMException('Sync cancelled', 'AbortError');
 		if (response.status === 401 || response.status === 403 || response.status === 409) {
 			auth.needsLogin = true;
 			_wsProvider?.disconnect();
+			directory?.socket.disconnect();
 			throw new Error('Sign in again to sync. Your offline changes are kept.');
 		}
 		if (!response.ok) throw new Error('Server sync failed. Your local changes are kept.');
@@ -345,17 +420,38 @@ export function syncNow(): Promise<void> {
 		} else {
 			bytes = new Uint8Array(await response.arrayBuffer());
 		}
+		if (!current()) throw new DOMException('Sync cancelled', 'AbortError');
 		const message = decodeSyncMessage(bytes);
+		if (message.workspace !== id) throw new Error('The server returned a different workspace. Sync stopped.');
 		if (message.username !== username) throw new Error('The server returned a different account. Sync stopped.');
 		syncState.target = response.headers?.get('X-Lists-Sync-Target') === 'laptop' ? 'laptop' : 'server';
 		try { localStorage.setItem(`pnl_sync_target:${username}`, syncState.target); } catch { /* Optional display preference. */ }
 		return message;
 	};
+	const syncDocument = async (doc: Y.Doc, persistence: LocalPersistence, id: string) => {
+		const remote = await exchange('/api/sync/state', Y.encodeStateVector(doc), undefined, id);
+		if (!current()) return false;
+		Y.applyUpdate(doc, remote.update, NETWORK_ORIGIN);
+		if (doc === _doc) syncState.hasServerState = true;
+		if (id !== DEFAULT && id !== DIRECTORY) {
+			try { localStorage.removeItem(`pnl_new:${roomName(username, id)}`); } catch { /* Optional local hint. */ }
+		}
+		await persistence.flush();
+		if (!current()) return false;
+		const revision = persistence.currentRevision;
+		const result = await exchange('/api/sync', Y.encodeStateVector(doc), Y.encodeStateAsUpdate(doc, remote.vector), id);
+		if (!current()) return false;
+		const unchanged = persistence.currentRevision === revision;
+		Y.applyUpdate(doc, result.update, NETWORK_ORIGIN);
+		const vector = Y.encodeStateVector(doc);
+		const matches = vector.length === result.vector.length && vector.every((value, index) => value === result.vector[index]);
+		return unchanged && matches && await persistence.markSynced(Date.now(), persistence.currentRevision);
+	};
 	_syncRequest = (async () => {
 		try {
 			await persistence.refresh();
 			if (!current()) return;
-			syncState.pending = persistence.pendingSync;
+			syncState.pending = persistence.pendingSync || !!directory?.disk.pendingSync;
 			syncState.lastSyncAt = persistence.lastSyncAt;
 			syncState.hasServerState ||= persistence.lastSyncAt !== null;
 			if (auth.needsLogin) { syncState.status = 'auth-required'; return; }
@@ -364,24 +460,44 @@ export function syncNow(): Promise<void> {
 				syncState.error = 'Local data refreshed. You are offline; changes stay saved on this device.';
 				return;
 			}
-			const remote = await exchange('/api/sync/state', Y.encodeStateVector(doc));
+			const complete = await syncDocument(doc, persistence, workspace.active);
 			if (!current()) return;
-			Y.applyUpdate(doc, remote.update, NETWORK_ORIGIN);
-			syncState.hasServerState = true;
-			await persistence.flush();
-			if (!current()) return;
-			const revision = persistence.currentRevision;
-			const result = await exchange('/api/sync', Y.encodeStateVector(doc), Y.encodeStateAsUpdate(doc, remote.vector));
-			if (!current()) return;
-			const unchanged = persistence.currentRevision === revision;
-			Y.applyUpdate(doc, result.update, NETWORK_ORIGIN);
-			const vector = Y.encodeStateVector(doc);
-			const matches = vector.length === result.vector.length && vector.every((value, index) => value === result.vector[index]);
-			const complete = unchanged && matches && await persistence.markSynced(Date.now(), persistence.currentRevision);
-			if (!current()) return;
-			syncState.pending = !complete;
+			let directoryComplete = true;
+			if (directory && workspace.ready) {
+				const { disk, doc: tree } = directory;
+				await disk.refresh();
+				if (!current()) return;
+				directoryComplete = await syncDocument(tree, disk, DIRECTORY);
+				if (!current()) return;
+
+				// Only reopen workspaces left with unconfirmed changes, one at a time.
+				for (const entry of readDirectory(tree)) {
+					if (entry.kind !== 'workspace') continue;
+					const key = waitingKey(username, entry.id);
+					const token = localStorage.getItem(key);
+					if (!token) continue;
+					if (entry.id === workspace.active) {
+						if (complete && !persistence.pendingSync) localStorage.removeItem(key);
+						continue;
+					}
+					const other = new Y.Doc({ gc: false });
+					const cache = new LocalPersistence(roomName(username, entry.id), other);
+					try {
+						await cache.whenSynced;
+						if (!current()) return;
+						if (await syncDocument(other, cache, entry.id) && current() && localStorage.getItem(key) === token) {
+							localStorage.removeItem(key);
+						} else directoryComplete = false;
+					} finally {
+						try { await cache.destroy(); } finally { other.destroy(); }
+					}
+					if (!current()) return;
+				}
+				directoryComplete &&= !disk.pendingSync;
+			}
+			syncState.pending = !complete || persistence.pendingSync || !directoryComplete;
 			syncState.lastSyncAt = persistence.lastSyncAt;
-			syncState.status = syncState.automatic ? (complete ? 'synced' : 'connecting') : 'paused';
+			syncState.status = syncState.automatic ? (syncState.pending ? 'connecting' : 'synced') : 'paused';
 		} catch (error) {
 			if (_doc !== doc) return;
 			if (controller.signal.aborted) {

@@ -1,5 +1,8 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import { page } from '$app/state';
+	import Workspaces from '$lib/components/Workspaces.svelte';
+	import { openDirectory, workspace, directoryDoc } from '$lib/yjsStore.svelte';
 	import { yjsUrl } from '$lib/urls';
 	import { auth, checkSession, logout } from '$lib/auth.svelte';
 	import { initYjs, destroyYjs, getDocumentUsername, reconnectYjs, syncNow, idbSynced, localSaveState } from '$lib/yjsStore.svelte';
@@ -9,6 +12,15 @@
 	import HomeScreen from '$lib/components/HomeScreen.svelte';
 	import DokuWikiTokenDialog from '$lib/components/DokuWikiTokenDialog.svelte';
 	import { dokuwikiUi } from '$lib/dokuwikiClient.svelte';
+
+	$effect(() => {
+		if (auth.username && idbSynced.done) untrack(() => openDirectory(yjsUrl()));
+	});
+
+	const removed = $derived.by(() => {
+		workspace.revision;
+		return workspace.ready && workspace.active !== 'default' && directoryDoc().getMap('trash').get(workspace.active) === true;
+	});
 
 	let ready = $state(false);
 	let continueOffline = $state(false);
@@ -65,7 +77,11 @@
 		/>
 	{:else}
 		{#key auth.username}
-			<HomeScreen onLogout={handleLogout} />
+			{#if page.url.searchParams.has('workspaces') || removed}
+				<Workspaces {removed} />
+			{:else}
+				<HomeScreen onLogout={handleLogout} />
+			{/if}
 		{/key}
 		{#if dokuwikiUi.tokenDialogOpen}<DokuWikiTokenDialog />{/if}
 	{/if}

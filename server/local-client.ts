@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { existsSync, readFileSync } from 'node:fs';
+import { DIRECTORY, isWorkspaceId } from '../src/lib/workspaceId.ts';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import readline from 'node:readline';
@@ -83,10 +84,16 @@ async function main() {
 	if (buildDirectory && !existsSync(path.join(buildDirectory, 'index.html'))) throw new Error('Frontend missing. Run npm run build, supply --build-dir, or use --no-serve.');
 	const storage = new LocalStorage(dataDirectory);
 	let host: ReturnType<typeof createLocalHost> | undefined;
-	let upstream: UpstreamSync | undefined;
+	const relays: UpstreamSync[] = [];
+	const status = () => {
+		const states = relays.map(relay => relay.status);
+		return { ...states[0], pending: states.some(state => state.pending),
+			needsLogin: states.some(state => state.needsLogin), connected: states.every(state => state.connected),
+			error: states.find(state => state.error)?.error ?? null };
+	};
 	let closing: Promise<void> | undefined;
 	const close = () => closing ??= (async () => {
-		try { await upstream?.close(); await host?.close(); }
+		try { await Promise.all(relays.map(relay => relay.close())); await host?.close(); }
 		finally { storage.close(); }
 	})();
 	try {
@@ -120,9 +127,23 @@ async function main() {
 				simpleTodoUrl = new URL('../simple_todo', serverWithSlash).href.replace(/\/+$/, '');
 			}
 		}
+		let lastStatus = '';
+		const sessionCookie = cookie;
 		host = createLocalHost({ storage, username, buildDirectory,
 			cert: values.cert && path.resolve(values.cert), key: values.key && path.resolve(values.key),
-			status: () => upstream!.status,
+			status,
+			onRoom(workspace, doc, disk) {
+				const relay = new UpstreamSync({ server, username, cookie: sessionCookie, doc, workspace, storage: disk,
+					insecure: values.insecure, intervalMs: interval * 1000,
+					onStatus() {
+						const state = status();
+						const label = state.error ?? (state.pending ? 'Changes waiting for upstream confirmation.' : 'Upstream confirmed.');
+						if (label !== lastStatus) { console.log(label); lastStatus = label; }
+					}
+				});
+				relays.push(relay);
+				relay.start();
+			},
 			simpleTodoUrl,
 			insecure: values.insecure,
 			onStorageError: () => {
@@ -130,14 +151,10 @@ async function main() {
 				process.exitCode = 1; void close().catch(() => {});
 			}
 		});
-		let lastStatus = '';
-		upstream = new UpstreamSync({ server, username, cookie, doc: host.doc, storage, insecure: values.insecure, intervalMs: interval * 1000,
-			onStatus() {
-				const state = upstream!.status;
-				const label = state.error ?? (state.pending ? 'Changes waiting for upstream confirmation.' : 'Upstream confirmed.');
-				if (label !== lastStatus) { console.log(label); lastStatus = label; }
-			}
-		});
+		host.getRoom(DIRECTORY);
+		// Resume replication of cached workspaces even before a browser reconnects.
+		const cache = path.join(storage.directory, 'workspaces');
+		for (const id of readdirSync(cache)) if (isWorkspaceId(id)) host.getRoom(id);
 		if (!values['no-serve']) {
 			await new Promise<void>((resolve, reject) => {
 				host!.server.once('error', reject);
@@ -151,7 +168,6 @@ async function main() {
 		}
 		const stop = () => { void close().catch(() => { console.error('Shutdown failed; retain the data directory for recovery.'); process.exitCode = 1; }); };
 		process.once('SIGINT', stop); process.once('SIGTERM', stop);
-		upstream.start();
 		console.log(`Data directory: ${storage.directory}\nUpstream: ${server} (${username})${simpleTodoUrl ? `\nSimple Todo: ${simpleTodoUrl}` : ''}\nRunning in foreground; Ctrl-C stops the client.`);
 	} catch (error) { await close(); throw error; }
 }

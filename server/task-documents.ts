@@ -1,4 +1,5 @@
 /// <reference path="./y-websocket.d.ts" />
+import { roomName } from '../src/lib/workspaceId.ts';
 import { createRequire } from 'node:module';
 import type * as Yjs from 'yjs';
 import { docs, getYDoc, getPersistence, setPersistence } from 'y-websocket/bin/utils';
@@ -7,7 +8,7 @@ import { docs, getYDoc, getPersistence, setPersistence } from 'y-websocket/bin/u
 const Y = createRequire(import.meta.url)('yjs') as typeof Yjs;
 
 export interface TaskDocuments {
-	use<T>(username: string, operation: (doc: Yjs.Doc) => T, write?: boolean): Promise<T>;
+	use<T>(username: string, operation: (doc: Yjs.Doc) => T, write?: boolean, workspace?: string): Promise<T>;
 }
 
 /** Share live WS documents, await cold loads, and acknowledge persisted writes. */
@@ -21,7 +22,7 @@ export function createTaskDocuments(options: { onUpdate?: (username: string, ori
 			bindState(name, doc) {
 				const loaded = Promise.resolve().then(() => persistence.bindState(name, doc));
 				ready.set(doc, loaded);
-				const username = name.startsWith('yjs/pnl-') ? name.slice('yjs/pnl-'.length) : null;
+				const username = name.startsWith('yjs/pnl-') && !name.includes(':') ? name.slice('yjs/pnl-'.length) : null;
 				if (username && options.onUpdate) {
 					// Registered after persistence, so stored data is loaded first.
 					loaded.then(() => doc.on('update', (_update: Uint8Array, origin: unknown) => options.onUpdate!(username, origin)), () => {});
@@ -33,9 +34,9 @@ export function createTaskDocuments(options: { onUpdate?: (username: string, ori
 		});
 	}
 	return {
-		async use(username, operation, write = false) {
+		async use(username, operation, write = false, workspace) {
 			if (!persistence?.provider) throw new Error('Task persistence is unavailable');
-			const name = `yjs/pnl-${username}`;
+			const name = `yjs/${roomName(username, workspace)}`;
 			const doc = getYDoc(name, false);
 			// Prevent the last browser disconnect from destroying an active API doc.
 			const lease = { readyState: 1, send() {} };

@@ -32,8 +32,8 @@ export function createOfflineSyncRouter(sessions: SessionStore, documents: TaskD
 			// Credentials may have expired or been revoked during a cold disk load.
 			if (sessions.verify(readSessionCookie(req.headers.cookie))?.username !== username) throw new SessionChanged();
 			if (write && message.update.length) Y.applyUpdate(doc, message.update, 'offline-sync');
-			return encodeSyncMessage(username, Y.encodeStateVector(doc), Y.encodeStateAsUpdate(doc, message.vector));
-		}, write);
+			return encodeSyncMessage(username, Y.encodeStateVector(doc), Y.encodeStateAsUpdate(doc, message.vector), message.workspace);
+		}, write, message.workspace);
 		if (sessions.verify(readSessionCookie(req.headers.cookie))?.username !== username) return res.status(401).json({ error: 'Sign in again to sync.' });
 		res.type('application/octet-stream').send(Buffer.from(result));
 	});

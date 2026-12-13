@@ -1,5 +1,32 @@
 # Offline storage and manual synchronization
 
+## Workspaces
+
+Open **Settings → Workspaces** and select a name to open it. Create folders
+and workspaces at the root or select a parent folder in the form. Edit changes
+a name or parent. Switching saves the current edits locally before opening the
+selected workspace. The browser remembers the selection for this account.
+Existing open tabs and other devices keep their current workspace.
+
+Default points to the original document. You can rename it or move it.
+To delete another workspace, switch away from it first. Empty folders can
+also be deleted. Restore deleted entries from Trash. Their data remains stored.
+If another device deletes the open workspace, the main app shows the workspace
+picker with options to restore it or open another one.
+
+Each account has a Yjs directory at `pnl-<username>:directory`. Workspace
+documents use `pnl-<username>:<uuid>`, except for Default, which retains
+`pnl-<username>`. These keys identify both IndexedDB databases and WebSocket
+rooms. The directory stores names, types, placement and trash status. Moving
+a folder leaves every document key unchanged. Browser sync includes the
+directory and active workspace. After a switch, it also checks workspaces
+left with pending edits, one at a time. Use Sync now in manual mode.
+
+Settings apply across workspaces. JSON backup and restore, undo and history
+apply to the open workspace. External task clients continue to use Default.
+Upgrade the server and any laptop relay along with the frontend before using
+workspaces. Older servers reject the extra document identifier.
+
 ## First load and server update logs
 
 After browser storage is cleared, an empty local database is not proof that the
@@ -69,7 +96,9 @@ exchange reloads all stored updates and confirms them.
 
 Authenticated POST requests to `/api/sync/state` and `/api/sync` use binary
 `application/octet-stream` messages. `syncProtocol.ts` encodes the account name,
-Yjs state vector and update as lib0 length-prefixed fields. Requests are limited
+Yjs state vector and update as lib0 length-prefixed fields. Directory and
+non-default workspace messages append the document ID. The client checks
+the account and document ID on both replies. Requests are limited
 to 64 MiB and responses use `Cache-Control: no-store`.
 
 The first request sends a state vector and no update, and receives the server's

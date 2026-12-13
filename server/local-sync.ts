@@ -1,3 +1,4 @@
+import { DEFAULT, roomName } from '../src/lib/workspaceId.ts';
 import { createRequire } from 'node:module';
 import https from 'node:https';
 import WebSocket from 'ws';
@@ -67,7 +68,7 @@ export class UpstreamSync {
 	private needsLogin = false;
 	private error: string | null = null;
 	private lastSyncAt: number | null;
-	constructor(private readonly options: { server: string; username: string; cookie: string; doc: Doc; storage: LocalStorage; insecure?: boolean; intervalMs?: number; onStatus?: () => void }) {
+	constructor(private readonly options: { server: string; username: string; cookie: string; doc: Doc; workspace?: string; storage: LocalStorage; insecure?: boolean; intervalMs?: number; onStatus?: () => void }) {
 		this.lastSyncAt = Number(options.storage.get('lastSyncAt')) || null;
 		const cookie = options.cookie;
 		class CookieSocket extends WebSocket {
@@ -75,7 +76,7 @@ export class UpstreamSync {
 			// document larger than its 64 MiB limit on individual HTTP uploads.
 			constructor(url: string) { super(url, { headers: { Cookie: cookie }, maxPayload: 0, rejectUnauthorized: !options.insecure }); }
 		}
-		this.provider = new WebsocketProvider(options.server.replace(/^http/, 'ws') + '/yjs', `pnl-${options.username}`, options.doc, {
+		this.provider = new WebsocketProvider(options.server.replace(/^http/, 'ws') + '/yjs', roomName(options.username, options.workspace), options.doc, {
 			// ws implements the provider's runtime surface; its declarations do not
 			// include the browser-only dispatchEvent method in DOM WebSocket types.
 			WebSocketPolyfill: CookieSocket as unknown as typeof globalThis.WebSocket, disableBc: true, connect: false
@@ -108,7 +109,7 @@ export class UpstreamSync {
 		const request = async (route: string, vector: Uint8Array, update?: Uint8Array) => {
 			const response = await upstreamFetch(server + route, { method: 'POST',
 				headers: { Cookie: cookie, 'Content-Type': 'application/octet-stream' },
-				body: encodeSyncMessage(username, vector, update), signal: controller.signal }, this.options.insecure);
+				body: encodeSyncMessage(username, vector, update, this.options.workspace), signal: controller.signal }, this.options.insecure);
 			if ([401, 403, 409].includes(response.status)) {
 				this.needsLogin = true;
 				this.provider.disconnect();
@@ -117,6 +118,7 @@ export class UpstreamSync {
 			if (!response.ok) throw new Error(`Upstream sync failed (HTTP ${response.status}).`);
 			const bytes = new Uint8Array(await response.arrayBuffer());
 			const message = decodeSyncMessage(bytes);
+			if (message.workspace !== (this.options.workspace ?? DEFAULT)) throw new Error('Upstream returned a different workspace.');
 			if (message.username !== username) throw new Error('Upstream returned a different account.');
 			return message;
 		};

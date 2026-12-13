@@ -60,7 +60,7 @@ consistent backup, updates the runtime, and checks the served frontend/version a
 unauthenticated session and sync endpoints. Concurrent deployments share a lock.
 
 Only `build/`, server TypeScript files, `server/tsconfig.json`, the shared
-`src/lib/folderDefaultItems.ts` and `src/lib/syncProtocol.ts` modules, package manifests, and prepared
+`src/lib/folderDefaultItems.ts`, `src/lib/syncProtocol.ts`, `src/lib/workspaceId.ts` and `src/lib/dokuwikiWriter.ts` modules, package manifests, and prepared
 dependencies are installed. Checkout `.env` files, credentials,
 certificates, SQLite files and Yjs data are never copied into production. Existing
 hashed frontend assets are retained for open tabs using the policy below. `--delete` is limited to the

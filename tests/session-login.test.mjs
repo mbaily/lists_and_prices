@@ -21,6 +21,8 @@ function renderPage(app, continueOffline = false) {
 		const { js } = compile(source, { filename: file, generate: 'server', dev: false });
 		const module = { exports: {} };
 		const localRequire = specifier => {
+			if (specifier === '$app/state') return { page: { url: new URL('http://localhost/') } };
+			if (specifier === '$app/navigation') return { goto: () => {} };
 			if (specifier.startsWith('$lib/')) {
 				const target = 'src/lib/' + specifier.slice(5);
 				return target.startsWith('src/lib/components/') ? loadComponent(target) : app.load(target + '.ts');

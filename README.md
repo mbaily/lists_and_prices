@@ -5,6 +5,7 @@ Built with **Svelte 5** and **Yjs**, it runs as an installable Progressive Web A
 
 ## Key Features
 
+- **[Workspaces](docs/offline-sync.md#workspaces)** — Open Settings → Workspaces to switch between independent sets of lists, notes and history, or organise them in nested folders.
 - **Offline-First & Instant:** Reads and writes to local storage (IndexedDB in the browser, SQLite on the backend), ensuring sub-millisecond response times even completely offline.
 - **Real-Time Sync:** Peer-to-peer and server synchronization powered by Yjs over WebSockets with offline conflict resolution.
 - **Installable PWA:** Designed for iOS Safari, Chrome on Android, Windows, macOS, and Linux. Add to your home screen or install as a desktop app.

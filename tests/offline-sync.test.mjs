@@ -199,3 +199,35 @@ test('real client cache survives a week offline, expired login, reauthentication
 		assert.equal(app.doc.getMap('items').get('other-device'), 'changed during the trip');
 	} finally { app.dispose(); }
 });
+
+test('workspace switches save offline edits, sync inactive data and isolate the legacy document', async t => {
+	const f = await fixture(t);
+	const app = createApp({ username: 'alice', storage: [['pnl_sync:alice', 'manual']], realPersistence: true, fetch: f.fetch });
+	t.after(() => app.dispose());
+	const { store } = app;
+	const { saveEntry, readDirectory } = app.load('src/lib/workspaces.ts');
+	async function ready() {
+		store.openDirectory('ws://unused');
+		await until(() => store.idbSynced.done && store.workspace.ready);
+	}
+	await ready();
+	const id = saveEntry(store.directoryDoc(), 'workspace', 'New space', '');
+	app.doc.getText('workspace-test').insert(0, 'legacy');
+	await store.selectWorkspace(id);
+	const other = store.initYjs('alice', 'ws://unused');
+	await ready();
+	assert.equal(other.getText('workspace-test').toString(), '');
+	other.getText('workspace-test').insert(0, 'separate');
+	await store.selectWorkspace('default');
+	const legacy = store.initYjs('alice', 'ws://unused');
+	await ready();
+	assert.equal(legacy.getText('workspace-test').toString(), 'legacy');
+	await store.syncNow();
+	assert.equal(store.syncState.error, null);
+	for (const [suffix, expected] of [['', 'legacy'], [':' + id, 'separate'], [':directory', '']]) {
+		const stored = await f.disk.getYDoc('yjs/pnl-alice' + suffix);
+		assert.equal(stored.getText('workspace-test').toString(), expected);
+		if (suffix === ':directory') assert.equal(readDirectory(stored).find(e => e.id === id)?.name, 'New space');
+		stored.destroy();
+	}
+});

@@ -39,7 +39,7 @@
 		readListFolders
 	} from '$lib/data';
 	import { listFolderPathLabel } from '$lib/listFolders';
-	import { syncState, docState, idbSynced, commitState, exitCommitView, undoLastAction, canUndo, getUndoCount } from '$lib/yjsStore.svelte';
+	import { workspace, syncState, docState, idbSynced, commitState, exitCommitView, undoLastAction, canUndo, getUndoCount } from '$lib/yjsStore.svelte';
 	import { auth } from '$lib/auth.svelte';
 	import { settings, updateSettings } from '$lib/settings.svelte';
 	import { createSearchMatcher, searchTerms, matchedTermIndexes, groupSearchResults, type SearchMode, type SearchGrouping, type SearchGroup } from '$lib/homeSearch';
@@ -283,7 +283,7 @@
 	$effect(() => {
 		if (!idbSynced.done || commitState.isHistorical) return;
 		untrack(() => {
-			if (settings.savedSearches.length === 0) return;
+			if (workspace.active !== 'default' || settings.savedSearches.length === 0) return;
 			try {
 				mergeSavedSearches(settings.savedSearches);
 				updateSettings({ savedSearches: [] });
@@ -1055,8 +1055,8 @@
 	});
 
 	// ── First-launch guard ───────────────────────────────────────────────────────
-	let awaitingInitialSync = $derived(idbSynced.done && !syncState.hasServerState && allFolders.length === 0 && allLists.length === 0 && allItemsAll.length === 0 && !commitState.isHistorical);
-	let showFirstLaunch = $derived(idbSynced.done && syncState.hasServerState && allFolders.length === 0 && !showNewFolder && !commitState.isHistorical);
+	let awaitingInitialSync = $derived(idbSynced.done && !workspace.createdHere && !syncState.hasServerState && allFolders.length === 0 && allLists.length === 0 && allItemsAll.length === 0 && !commitState.isHistorical);
+	let showFirstLaunch = $derived(idbSynced.done && (syncState.hasServerState || workspace.createdHere) && allFolders.length === 0 && !showNewFolder && !commitState.isHistorical);
 	let initialSyncMessage = $derived(
 		auth.needsLogin ? 'Sign in again in Settings to load your data.' :
 		syncState.error ? 'Could not load your data. Check the connection and try Sync now in Settings.' :

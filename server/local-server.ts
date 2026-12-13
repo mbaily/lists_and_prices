@@ -12,7 +12,8 @@ import { SessionStore } from './auth.ts';
 import { createAuthRouter, requireAuth } from './auth-http.ts';
 import { createOfflineSyncRouter } from './offline-sync.ts';
 import { readPublicBasePath } from './deployment-config.ts';
-import type { LocalStorage } from './local-storage.ts';
+import { DEFAULT, roomName } from '../src/lib/workspaceId.ts';
+import { LocalStorage } from './local-storage.ts';
 import { upstreamFetch } from './local-sync.ts';
 
 const require = createRequire(import.meta.url);
@@ -27,29 +28,99 @@ const decoding = require('lib0/decoding') as typeof import('lib0/decoding');
 export function createLocalHost(options: {
 	storage: LocalStorage; username: string; buildDirectory?: string;
 	cert?: string; key?: string; status: () => object; onStorageError?: () => void;
+	onRoom?: (id: string, doc: Doc, disk: LocalStorage) => void;
 	simpleTodoUrl?: string; insecure?: boolean;
 }) {
 	const { storage, username } = options;
 	if (options.buildDirectory && readPublicBasePath(options.buildDirectory) !== '') {
 		throw new Error('The local frontend must be built at /. Rebuild with APP_BASE_PATH unset.');
 	}
-	const doc = new Y.Doc({ gc: false });
-	Y.applyUpdate(doc, storage.mergedUpdate());
-	const sockets = new Map<SessionSocket, Set<number>>();
 	let storageFailed = false;
-	// Register persistence before network observers, so an update is durable
-	// before another browser receives it or the HTTP API acknowledges it.
-	doc.on('update', (update: Uint8Array) => {
-		try {
-			if (storageFailed) throw new Error('Local storage is unavailable.');
-			storage.append(update);
-		} catch {
-			storageFailed = true;
-			for (const socket of sockets.keys()) socket.close();
-			options.onStorageError?.();
-			throw new Error('Local storage failed; synchronization stopped.');
+	function createRoom(disk: LocalStorage) {
+		const doc = new Y.Doc({ gc: false });
+		Y.applyUpdate(doc, disk.mergedUpdate());
+		const sockets = new Map<SessionSocket, Set<number>>();
+		// Register persistence before network observers, so an update is durable
+		// before another browser receives it or the HTTP API acknowledges it.
+		doc.on('update', (update: Uint8Array) => {
+			try {
+				if (storageFailed) throw new Error('Local storage is unavailable.');
+				disk.append(update);
+			} catch {
+				storageFailed = true;
+				for (const socket of sockets.keys()) socket.close();
+				options.onStorageError?.();
+				throw new Error('Local storage failed; synchronization stopped.');
+			}
+		});
+		const awareness = new awarenessProtocol.Awareness(doc);
+		awareness.setLocalState(null);
+		const broadcast = (bytes: Uint8Array) => {
+			if (storageFailed) return;
+			for (const socket of sockets.keys()) socket.send(bytes, error => { if (error) socket.close(); });
+		};
+		const sendAwareness = (ids: number[]) => {
+			const encoder = encoding.createEncoder();
+			encoding.writeVarUint(encoder, 1);
+			encoding.writeVarUint8Array(encoder, awarenessProtocol.encodeAwarenessUpdate(awareness, ids));
+			return encoding.toUint8Array(encoder);
+		};
+		awareness.on('update', ({ added, updated, removed }: { added: number[]; updated: number[]; removed: number[] }, origin: SessionSocket | null) => {
+			const controlled = origin && sockets.get(origin);
+			if (controlled) { for (const id of added) controlled.add(id); for (const id of removed) controlled.delete(id); }
+			broadcast(sendAwareness([...added, ...updated, ...removed]));
+		});
+		doc.on('update', (update: Uint8Array) => {
+			const encoder = encoding.createEncoder();
+			encoding.writeVarUint(encoder, 0); sync.writeUpdate(encoder, update);
+			broadcast(encoding.toUint8Array(encoder));
+		});
+		function connect(socket: SessionSocket) {
+			checkStorage();
+			sockets.set(socket, new Set());
+			socket.binaryType = 'arraybuffer';
+			const send = (bytes: Uint8Array) => socket.send(bytes, error => { if (error) socket.close(); });
+			socket.on('message', (message: ArrayBuffer) => {
+				try {
+					checkStorage();
+					const decoder = decoding.createDecoder(new Uint8Array(message));
+					const type = decoding.readVarUint(decoder);
+					if (type === 0) {
+						const encoder = encoding.createEncoder(); encoding.writeVarUint(encoder, 0);
+						sync.readSyncMessage(decoder, encoder, doc, socket, error => { throw error; });
+						if (encoding.length(encoder) > 1) send(encoding.toUint8Array(encoder));
+					} else if (type === 1) {
+						awarenessProtocol.applyAwarenessUpdate(awareness, decoding.readVarUint8Array(decoder), socket);
+					} else if (type === 3) send(sendAwareness([...awareness.getStates().keys()]));
+				} catch { socket.close(); }
+			});
+			let alive = true;
+			const heartbeat = setInterval(() => { if (!alive) socket.close(); else { alive = false; socket.ping(); } }, 30_000);
+			heartbeat.unref();
+			socket.on('pong', () => { alive = true; });
+			socket.once('close', () => {
+				clearInterval(heartbeat);
+				const controlled = sockets.get(socket); sockets.delete(socket);
+				if (controlled) awarenessProtocol.removeAwarenessStates(awareness, [...controlled], null);
+			});
+			const encoder = encoding.createEncoder(); encoding.writeVarUint(encoder, 0); sync.writeSyncStep1(encoder, doc);
+			send(encoding.toUint8Array(encoder));
+			if (awareness.getStates().size) send(sendAwareness([...awareness.getStates().keys()]));
 		}
-	});
+		return { doc, sockets, awareness, connect, disk };
+	}
+	const rooms = new Map<string, ReturnType<typeof createRoom>>();
+	function getRoom(id = DEFAULT) {
+		const existing = rooms.get(id);
+		if (existing) return existing;
+		roomName(username, id); // Validate before using the ID as a directory name.
+		const disk = id === DEFAULT ? storage : new LocalStorage(path.join(storage.directory, 'workspaces', id));
+		const room = createRoom(disk);
+		rooms.set(id, room);
+		options.onRoom?.(id, room.doc, disk);
+		return room;
+	}
+	const { doc } = getRoom();
 	const checkStorage = () => { if (storageFailed) throw new Error('Local storage is unavailable.'); };
 	let secret = storage.get('sessionSecret');
 	if (!secret) { secret = randomBytes(32).toString('hex'); storage.set('sessionSecret', secret); }
@@ -59,10 +130,10 @@ export function createLocalHost(options: {
 	const app = express();
 	app.use('/api/sync', (_req, res, next) => { res.set('X-Lists-Sync-Target', 'laptop'); next(); });
 	app.use('/api/sync', createOfflineSyncRouter(sessions, {
-		async use<T>(user: string, operation: (document: Doc) => T) {
+		async use<T>(user: string, operation: (document: Doc) => T, _write?: boolean, workspace?: string) {
 			if (user !== username) throw new Error('Account mismatch.');
 			checkStorage();
-			const result = operation(doc);
+			const result = operation(getRoom(workspace).doc);
 			checkStorage();
 			return result;
 		}
@@ -130,67 +201,21 @@ export function createLocalHost(options: {
 	const server = options.cert && options.key
 		? https.createServer({ cert: readFileSync(options.cert), key: readFileSync(options.key) }, app)
 		: http.createServer(app);
-	const awareness = new awarenessProtocol.Awareness(doc);
-	awareness.setLocalState(null);
-	const broadcast = (bytes: Uint8Array) => {
-		if (storageFailed) return;
-		for (const socket of sockets.keys()) socket.send(bytes, error => { if (error) socket.close(); });
-	};
-	const sendAwareness = (ids: number[]) => {
-		const encoder = encoding.createEncoder();
-		encoding.writeVarUint(encoder, 1);
-		encoding.writeVarUint8Array(encoder, awarenessProtocol.encodeAwarenessUpdate(awareness, ids));
-		return encoding.toUint8Array(encoder);
-	};
-	awareness.on('update', ({ added, updated, removed }: { added: number[]; updated: number[]; removed: number[] }, origin: SessionSocket | null) => {
-		const controlled = origin && sockets.get(origin);
-		if (controlled) { for (const id of added) controlled.add(id); for (const id of removed) controlled.delete(id); }
-		broadcast(sendAwareness([...added, ...updated, ...removed]));
-	});
-	doc.on('update', (update: Uint8Array) => {
-		const encoder = encoding.createEncoder();
-		encoding.writeVarUint(encoder, 0); sync.writeUpdate(encoder, update);
-		broadcast(encoding.toUint8Array(encoder));
-	});
-	const wss = attachYjsServer(server, sessions, socket => {
-		checkStorage();
-		sockets.set(socket, new Set());
-		socket.binaryType = 'arraybuffer';
-		const send = (bytes: Uint8Array) => socket.send(bytes, error => { if (error) socket.close(); });
-		socket.on('message', (message: ArrayBuffer) => {
-			try {
-				checkStorage();
-				const decoder = decoding.createDecoder(new Uint8Array(message));
-				const type = decoding.readVarUint(decoder);
-				if (type === 0) {
-					const encoder = encoding.createEncoder(); encoding.writeVarUint(encoder, 0);
-					sync.readSyncMessage(decoder, encoder, doc, socket, error => { throw error; });
-					if (encoding.length(encoder) > 1) send(encoding.toUint8Array(encoder));
-				} else if (type === 1) {
-					awarenessProtocol.applyAwarenessUpdate(awareness, decoding.readVarUint8Array(decoder), socket);
-				} else if (type === 3) send(sendAwareness([...awareness.getStates().keys()]));
-			} catch { socket.close(); }
-		});
-		let alive = true;
-		const heartbeat = setInterval(() => { if (!alive) socket.close(); else { alive = false; socket.ping(); } }, 30_000);
-		heartbeat.unref();
-		socket.on('pong', () => { alive = true; });
-		socket.once('close', () => {
-			clearInterval(heartbeat);
-			const controlled = sockets.get(socket); sockets.delete(socket);
-			if (controlled) awarenessProtocol.removeAwarenessStates(awareness, [...controlled], null);
-		});
-		const encoder = encoding.createEncoder(); encoding.writeVarUint(encoder, 0); sync.writeSyncStep1(encoder, doc);
-		send(encoding.toUint8Array(encoder));
-		if (awareness.getStates().size) send(sendAwareness([...awareness.getStates().keys()]));
+	const wss = attachYjsServer(server, sessions, (socket, _req, { docName }) => {
+		const id = docName.split(':')[1] ?? DEFAULT;
+		getRoom(id).connect(socket);
 	});
 	return {
-		doc, server,
+		doc, server, getRoom,
 		async close() {
-			for (const socket of sockets.keys()) socket.close();
+			for (const room of rooms.values()) for (const socket of room.sockets.keys()) socket.close();
 			await new Promise<void>(resolve => wss.close(() => resolve()));
 			if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-			awareness.destroy(); doc.destroy();
+			for (const room of rooms.values()) {
+				room.awareness.destroy();
+				room.doc.destroy();
+				if (room.disk !== storage) room.disk.close();
+			}
 		}
 	};
 }
