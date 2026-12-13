@@ -35,12 +35,17 @@ for (const kind of ['bills', 'calendar']) {
             const payload = kind === 'bills' ? value : { occurrences: value };
             let responseText = JSON.stringify(payload), release;
             const gate = new Promise(resolve => { release = resolve; });
+            const simpleTodo = app.load('src/lib/simpleTodo.ts');
             const state = {
                 hasLoaded: true, lastChecksum: responseText, lastValue: value, lastSectionsKey: '',
                 loading: false, refreshing: false, error: '', controller: undefined, cacheScope: app.doc,
                 data: kind === 'bills' ? value : null, occurrences: kind === 'calendar' ? value : [], now: new Date(),
                 base: '', calendarQueryRange: calendar.calendarQueryRange, parseCalendarResponse: calendar.parseCalendarResponse,
-                simpleTodoApiUrl: app.load('src/lib/simpleTodo.ts').simpleTodoApiUrl,
+                simpleTodoApiUrl: simpleTodo.simpleTodoApiUrl,
+                fetchSimpleTodoApi: (proxyPath, directApiPath, opts) => simpleTodo.fetchSimpleTodoApi(proxyPath, directApiPath, {
+                    ...opts,
+                    fetcher: (...args) => state.fetch(...args)
+                }),
                 writeIncludeCache, fetch: async () => { await gate; return { ok: true, status: 200, text: async () => responseText }; }
             };
             const name = kind === 'bills' ? 'fetchBills' : 'refreshSelected';
