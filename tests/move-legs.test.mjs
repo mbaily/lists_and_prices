@@ -4,21 +4,24 @@ import { createApp } from './helpers/app.mjs';
 
 const loyola = { id: 'loyola', name: 'Loyola Crt', tags: ['loyolacrt'], latitude: -37.81, longitude: 144.96 };
 const hawker = { id: 'hawker', name: 'Hawker St', tags: ['hawkerst'], latitude: -37.82, longitude: 144.97 };
+const pateman = { id: 'pateman', name: 'Pateman St', tags: ['patemanst'], latitude: -37.825, longitude: 144.975 };
 const colesA = { id: 'coles-a', name: 'Coles A', tags: ['coles'], latitude: -37.83, longitude: 144.98 };
 const colesB = { id: 'coles-b', name: 'Coles B', tags: ['coles'], latitude: -37.84, longitude: 144.99 };
-const locations = [loyola, hawker, colesA, colesB];
+const locations = [loyola, hawker, pateman, colesA, colesB];
 
 function setup() {
     const app = createApp();
     const nearby = app.load('src/lib/nearbyErrands.ts');
     const day = app.load('src/lib/dayStops.ts');
     const legs = app.load('src/lib/moveLegs.ts');
+    const report = app.load('src/lib/tripStopsReport.ts');
     const folder = app.data.createFolder('Errands', null);
     const list = app.data.createList('Tasks', folder, 'plain');
     const isPlace = () => legs.placeTagChecker(locations);
+    const isLocation = () => legs.locationTagChecker(locations);
     const plan = (extra = {}) => {
         const saved = app.data.readNearbyDay();
-        const errands = legs.expandMoveLegs(nearby.collectErrands(app.data.readAllItems(), app.data.readLists(), app.data.readFolders(), false, locations), isPlace(), saved.legs ?? {});
+        const errands = legs.expandMoveLegs(nearby.collectErrands(app.data.readAllItems(), app.data.readLists(), app.data.readFolders(), false, locations), isPlace(), saved.legs ?? {}, isLocation());
         const stops = nearby.nearbyStops(locations, null, 5, errands);
         const order = extra.order ?? saved.order;
         const result = day.planDayStops({ stops, errands, isLocationOptional: nearby.isLocationOptionalErrand,
@@ -26,8 +29,8 @@ function setup() {
         return legs.orderMoveLegs(result, stops, order);
     };
     /** Each stop as "key: leg labels", in trip order. */
-    const summary = (result) => result.stops.map(stop => `${stop.key}: ${stop.errands.map(errand => errand.leg ? `${errand.leg.sourceId}#${errand.leg.index + 1}${errand.leg.active ? '' : '…'}` : errand.item.id).join(' ')}`);
-    return { app, legs, list, plan, summary, isPlace };
+    const summary = (result) => result.stops.map(stop => `${stop.key}: ${stop.errands.map(errand => errand.leg ? `${errand.leg.sourceId}#${errand.leg.index + 1}${errand.leg.active ? '' : '…'}` : legs.sourceItemId(errand)).join(' ')}`);
+    return { app, legs, report, list, plan, summary, isPlace };
 }
 
 test('arrows split place tags into ordered groups; spaces are required', () => {
@@ -58,11 +61,50 @@ test('a move errand shows at both places, pickup first', () => {
     } finally { app.dispose(); }
 });
 
-test('without arrows, several place tags still mean any one of them', () => {
-    const { app, list, plan } = setup();
+test('without arrows, multiple location hashtags show the errand at every tagged place', () => {
+    const { app, legs, report, list, plan } = setup();
     try {
-        app.data.createItem(list, 'Sharpie #loyolacrt #hawkerst');
-        assert.equal(plan().stops.length, 1);
+        const other = app.data.createItem(list, 'Pens #hawkerst');
+        const both = app.data.createItem(list, 'Check fence #hawkerst #patemanst');
+        const result = plan();
+        // Pateman St would not otherwise appear, so it is added to Trip stops and the report too.
+        assert.deepEqual(result.stops.map(stop => stop.key), ['hawker', 'pateman']);
+        assert.deepEqual(result.stops[0].errands.map(legs.sourceItemId), [other, both]);
+        assert.deepEqual(result.stops[1].errands.map(legs.sourceItemId), [both]);
+        const reportRows = report.tripStopsReportLines(result);
+        assert.deepEqual(reportRows.map(row => row.name), ['Hawker St', 'Pateman St']);
+        assert.equal(reportRows[1].errands[0].itemId, both);
+        assert.equal(reportRows[1].errands[0].name, 'Check fence #hawkerst #patemanst');
+    } finally { app.dispose(); }
+});
+
+test('every-place expansion keeps single chain tags to one store, ignores #errand alongside a location, and dedupes same-stop matches', () => {
+    const { app, legs, list, plan } = setup();
+    try {
+        // Single chain tag still picks one Coles, not both Coles A and Coles B.
+        const bread = app.data.createItem(list, 'Bread #coles');
+        let result = plan();
+        assert.equal(result.stops.length, 1);
+        assert.equal(result.stops[0].key, 'coles-a');
+        assert.deepEqual(result.stops[0].errands.map(legs.sourceItemId), [bread]);
+
+        // Two tags matching the same stop (#coles and #supermarket) appear once under Coles A,
+        // and marking Coles A visited moves the errand cleanly to Coles B.
+        const milk = app.data.createItem(list, 'Milk #coles #supermarket');
+        result = plan();
+        assert.equal(result.stops.length, 1);
+        assert.deepEqual(result.stops[0].errands.map(legs.sourceItemId), [bread, milk]);
+        const visitedIds = result.stops[0].errands.flatMap(errand => errand.coveredIds ?? [errand.item.id]);
+        app.data.markNearbyStopVisited(result.stops[0].key, result.stops[0].name, visitedIds);
+        result = plan();
+        assert.deepEqual(result.stops.map(stop => stop.key), ['coles-b']);
+        assert.deepEqual(result.stops[0].errands.map(legs.sourceItemId), [bread, milk]);
+
+        // Location-free #errand alongside a real location tag does not trigger Choose a place.
+        const gate = app.data.createItem(list, 'Fix gate #hawkerst #errand');
+        result = plan();
+        assert.equal(result.needsPlace.length, 0);
+        assert.ok(result.stops.some(stop => stop.key === 'hawker' && stop.errands.some(e => legs.sourceItemId(e) === gate)));
     } finally { app.dispose(); }
 });
 

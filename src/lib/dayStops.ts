@@ -54,6 +54,29 @@ function fromNearby(stop: NearbyStop, returnVisit: boolean, added = false): DayS
     return { key: stop.location.id, name: stop.location.name, location: stop.location, distanceKm: stop.distanceKm, errands: stop.errands, returnVisit, added };
 }
 
+/** Merge duplicate multi-place expansions of the same source item within one stop (preserving all covered ids). */
+function dedupeMultiPlaceErrands(errands: readonly Errand[]): Errand[] {
+    const result: Errand[] = [];
+    const seenIds = new Set<string>();
+    const bySource = new Map<string, number>();
+    for (const errand of errands) {
+        if (seenIds.has(errand.item.id)) continue;
+        seenIds.add(errand.item.id);
+        if (errand.sourceId) {
+            const existingIndex = bySource.get(errand.sourceId);
+            if (existingIndex !== undefined) {
+                const existing = result[existingIndex];
+                const merged = [...new Set([...(existing.coveredIds ?? [existing.item.id]), ...(errand.coveredIds ?? [errand.item.id])])];
+                result[existingIndex] = { ...existing, coveredIds: merged };
+                continue;
+            }
+            bySource.set(errand.sourceId, result.length);
+        }
+        result.push(errand);
+    }
+    return result;
+}
+
 /**
  * Live plan for the current trip. A visit rules a place out only for the errands
  * that were open when you left it, so new errands can still go there. A place is
@@ -105,7 +128,8 @@ export function planDayStops({ stops, errands, isLocationOptional, places, visit
         .filter(stop => stop.errands.length > 0);
     const fresh = suggestStops(others, remaining);
     // Errands nowhere else covers go back to a place that ruled them out, unless you already came back for them.
-    const againStops = usable.map(stop => ({ ...stop, errands: stop.errands.filter(errand => ruledOut(stop.location.id, errand.item.id) && !exhausted(stop.location.id, errand.item.id)) }))
+    const unavailableIds = new Set(fresh.unavailable.map(errand => errand.item.id));
+    const againStops = usable.map(stop => ({ ...stop, errands: stop.errands.filter(errand => unavailableIds.has(errand.item.id) && ruledOut(stop.location.id, errand.item.id) && !exhausted(stop.location.id, errand.item.id)) }))
         .filter(stop => stop.errands.length > 0);
     const again = suggestStops(againStops, fresh.unavailable);
 
@@ -186,8 +210,8 @@ export function planDayStops({ stops, errands, isLocationOptional, places, visit
 
     planned.push(...[...customLinked.values(), ...typed.values()].sort((a, b) => a.name.localeCompare(b.name)));
     const position = new Map(order.map((key, index) => [key, index]));
-    const sorted = planned.map((stop, index) => ({ stop, index }))
+    const sorted = planned.map((stop, index) => ({ stop: { ...stop, errands: dedupeMultiPlaceErrands(stop.errands) }, index }))
         .sort((a, b) => (position.get(a.stop.key) ?? Infinity) - (position.get(b.stop.key) ?? Infinity) || a.index - b.index)
         .map(({ stop }) => stop);
-    return { stops: sorted, needsPlace, unavailable: [...again.unavailable, ...typedUnavailable], alternatives: fresh.alternatives };
+    return { stops: sorted, needsPlace, unavailable: dedupeMultiPlaceErrands([...again.unavailable, ...typedUnavailable]), alternatives: fresh.alternatives };
 }

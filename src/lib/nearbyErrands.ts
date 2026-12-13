@@ -7,7 +7,18 @@ import { suburbLocations } from './suburbLocations';
 import { buildItemTreeOrder } from './hierarchy';
 import type { MoveLeg } from './moveLegs';
 
-export interface Errand { item: Item; list: ListMeta; tags: string[]; inheritsListTags?: boolean; inclusion?: { sourceItemId: string; type: 'bills' | 'calendar' }; leg?: MoveLeg }
+export interface Errand {
+    item: Item;
+    list: ListMeta;
+    tags: string[];
+    inheritsListTags?: boolean;
+    inclusion?: { sourceItemId: string; type: 'bills' | 'calendar' };
+    leg?: MoveLeg;
+    /** Original item id when an errand is expanded across multiple location tags for Trip stops. */
+    sourceId?: string;
+    /** All expanded errand ids represented by this row after deduplicating same-stop tag matches. */
+    coveredIds?: string[];
+}
 export interface NearbyStop { location: RetailLocation; distanceKm: number | null; errands: Errand[] }
 export interface SuggestedStops { suggested: NearbyStop[]; alternatives: NearbyStop[]; unavailable: Errand[] }
 

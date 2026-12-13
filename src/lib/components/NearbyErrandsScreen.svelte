@@ -15,7 +15,7 @@
     import { readNearbyDay, saveNearbyDayOrder, markNearbyStopVisited, clearNearbyStopVisit, startNewNearbyTrip, setNearbyLegsDone, readErrandPlaces, setErrandPlace, readErrandPlaceHistory, forgetErrandPlace } from '$lib/data';
     import { normalizePlaceName, planDayStops, type DayPlan, type DayStop } from '$lib/dayStops';
     import ErrandPlacePicker from './ErrandPlacePicker.svelte';
-    import { expandMoveLegs, orderMoveLegs, placeTagChecker, sourceItemId } from '$lib/moveLegs';
+    import { expandMoveLegs, locationTagChecker, orderMoveLegs, placeTagChecker, sourceItemId } from '$lib/moveLegs';
     import { groupErrands, errandPreview, stopPillErrands } from '$lib/errandGroups';
     import { docState, commitState } from '$lib/yjsStore.svelte';
     import { settings } from '$lib/settings.svelte';
@@ -364,9 +364,11 @@
     const errandPlaces = $derived.by(() => { void docState.version; return readErrandPlaces(); });
     const placeHistory = $derived.by(() => { void docState.version; return readErrandPlaceHistory(); });
     const visitedKeys = $derived(new Set(Object.keys(nearbyDay.visited)));
-    // Move errands (`#a -> #b`) take part in the trip as one errand per leg.
+    // Move errands (`#a -> #b`) take part in the trip as one errand per leg, and non-move
+    // errands with multiple location hashtags appear at every tagged place.
     const isPlaceTag = $derived.by(() => { void docState.version; return placeTagChecker(locations); });
-    const tripErrands = $derived(expandMoveLegs(errands, isPlaceTag, nearbyDay.legs ?? {}));
+    const isLocationTag = $derived(locationTagChecker(locations));
+    const tripErrands = $derived(expandMoveLegs(errands, isPlaceTag, nearbyDay.legs ?? {}, isLocationTag));
     const tripStops = $derived(!effectiveFilterEnabled || origin ? nearbyStops(locations, origin, tripRadius, tripErrands) : []);
     const openErrandIds = $derived(new Set([...errands, ...tripErrands].map(errand => errand.item.id)));
     /** Visits this trip, oldest first, with the errands still open that each one ruled out. */
@@ -438,9 +440,8 @@
         if (!commitState.isHistorical) removeNearbyDayStop(key);
     }
     let mainEl = $state<HTMLElement>();
-    const plannedIds = $derived(new Set(dayPlan.stops.flatMap(stop => stop.errands.map(errand => errand.item.id))));
-    /** Items with something not planned: an errand, or any remaining leg of a move. */
-    const unplannedSourceIds = $derived(new Set(tripErrands.filter(errand => !plannedIds.has(errand.item.id)).map(sourceItemId)));
+    /** Items with something not planned: an errand, or any remaining leg/place of one. */
+    const unplannedSourceIds = $derived(new Set([...dayPlan.needsPlace, ...dayPlan.unavailable].map(sourceItemId)));
     const errandGroupsAll = $derived(groupErrands(errands.map(errand => ({ errand })), groupInherited));
     const coveredCount = $derived(errandGroupsAll.filter(group => group.rows.every(row => !unplannedSourceIds.has(row.errand.item.id))).length);
     const needsPlaceGroups = $derived(groupErrands(dayPlan.needsPlace.map(errand => ({ errand })), groupInherited));
@@ -465,7 +466,7 @@
     }
     function markVisited(stop: DayStop) {
         // A leg still waiting for an earlier one could not be done here, so it is not ruled out.
-        if (!commitState.isHistorical) markNearbyStopVisited(stop.repeatOf ?? stop.key, stop.name, stop.errands.filter(errand => !errand.leg || errand.leg.active).map(errand => errand.item.id));
+        if (!commitState.isHistorical) markNearbyStopVisited(stop.repeatOf ?? stop.key, stop.name, stop.errands.filter(errand => !errand.leg || errand.leg.active).flatMap(errand => errand.coveredIds ?? [errand.item.id]));
     }
     function undoVisit(key: string) {
         if (!commitState.isHistorical) clearNearbyStopVisit(key);

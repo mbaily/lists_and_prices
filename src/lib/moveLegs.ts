@@ -24,6 +24,12 @@ export function placeTagChecker(locations: readonly RetailLocation[]): (tag: str
     return tag => tags.has(normalizeLocationTag(tag));
 }
 
+/** Errand hashtags that match a real location (saved custom locations, catalogue stores, suburbs, derived categories). */
+export function locationTagChecker(locations: readonly RetailLocation[]): (tag: string) => boolean {
+    const tags = new Set(availableLocationTags(locations).map(entry => normalizeLocationTag(entry.tag)));
+    return tag => tags.has(normalizeLocationTag(tag));
+}
+
 export function legId(sourceId: string, index: number): string {
     return `${sourceId}~leg${index + 1}`;
 }
@@ -37,33 +43,61 @@ export function moveTagGroups(name: string, isPlaceTag: (tag: string) => boolean
 }
 
 /**
- * Splits move errands into their remaining legs. `legsDone` holds how many legs of each item
- * are done this trip (capped so at least the last leg remains). Done legs are left out; the
- * first remaining leg is active, later ones wait for it.
+ * Splits move errands (`->`) into their remaining ordered legs, and expands non-move errands
+ * with multiple real location hashtags into one entry per location tag so Trip stops shows
+ * the errand at every tagged place.
  */
-export function expandMoveLegs(errands: readonly Errand[], isPlaceTag: (tag: string) => boolean, legsDone: Readonly<Record<string, number>> = {}): Errand[] {
+export function expandMoveLegs(
+    errands: readonly Errand[],
+    isPlaceTag: (tag: string) => boolean,
+    legsDone: Readonly<Record<string, number>> = {},
+    isLocationTag?: (tag: string) => boolean
+): Errand[] {
     return errands.flatMap(errand => {
-        if (errand.inclusion) return [errand];
-        const groups = moveTagGroups(errand.item.name, isPlaceTag);
-        if (!groups) return [errand];
-        const count = groups.length;
-        const done = Math.max(0, Math.min(Math.floor(legsDone[errand.item.id] ?? 0), count - 1));
-        const others = errand.tags.filter(tag => !isPlaceTag(normalizeLocationTag(tag)));
-        return groups.slice(done).map((group, offset): Errand => {
-            const index = done + offset;
-            return {
-                ...errand,
-                item: { ...errand.item, id: legId(errand.item.id, index), name: `(${index + 1}/${count}) ${errand.item.name}` },
-                tags: [...new Set([...group, ...others])],
-                leg: { sourceId: errand.item.id, index, count, active: index === done }
-            };
-        });
+        if (!errand.inclusion) {
+            const groups = moveTagGroups(errand.item.name, isPlaceTag);
+            if (groups) {
+                const count = groups.length;
+                const done = Math.max(0, Math.min(Math.floor(legsDone[errand.item.id] ?? 0), count - 1));
+                const others = errand.tags.filter(tag => !isPlaceTag(normalizeLocationTag(tag)));
+                return groups.slice(done).map((group, offset): Errand => {
+                    const index = done + offset;
+                    return {
+                        ...errand,
+                        item: { ...errand.item, id: legId(errand.item.id, index), name: `(${index + 1}/${count}) ${errand.item.name}` },
+                        tags: [...new Set([...group, ...others])],
+                        leg: { sourceId: errand.item.id, index, count, active: index === done }
+                    };
+                });
+            }
+        }
+        if (isLocationTag) {
+            const locationTags: string[] = [];
+            const seen = new Set<string>();
+            for (const tag of errand.tags) {
+                const normalized = normalizeLocationTag(tag);
+                if (isLocationTag(normalized) && !seen.has(normalized)) {
+                    seen.add(normalized);
+                    locationTags.push(normalized);
+                }
+            }
+            if (locationTags.length >= 2) {
+                const others = errand.tags.filter(tag => !isPlaceTag(normalizeLocationTag(tag)));
+                return locationTags.map((tag): Errand => ({
+                    ...errand,
+                    item: { ...errand.item, id: `${errand.item.id}~place:${tag}` },
+                    tags: [...new Set([tag, ...others])],
+                    sourceId: errand.item.id
+                }));
+            }
+        }
+        return [errand];
     });
 }
 
-/** The item id behind an errand or one of its legs. */
+/** The item id behind an errand, move leg, or multi-place expansion. */
 export function sourceItemId(errand: Errand): string {
-    return errand.leg?.sourceId ?? errand.item.id;
+    return errand.leg?.sourceId ?? errand.sourceId ?? errand.item.id;
 }
 
 const baseKey = (stop: DayStop) => stop.repeatOf ?? stop.key;
