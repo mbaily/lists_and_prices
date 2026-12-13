@@ -177,6 +177,20 @@ export function extractWikiHeadings(markup: string): WikiHeading[] {
 	return headings;
 }
 
+// Exclude the separator before the next section. Keep the original line
+// endings and all source outside the edit, including mixed LF/CRLF pages.
+function sectionBounds(markup: string, heading: WikiHeading) {
+	let start = 0;
+	for (let line = 0; line < heading.startLine; line++) start = markup.indexOf('\n', start) + 1;
+	let end = start;
+	for (let line = heading.startLine; line < heading.endLine; line++) {
+		end = markup.indexOf('\n', end);
+		if (end === -1) return { start, end: markup.length };
+		end++;
+	}
+	return { start, end: end - (markup[end - 2] === '\r' ? 2 : 1) };
+}
+
 /**
  * Get section content by heading index.
  */
@@ -187,9 +201,8 @@ export function getWikiSection(
 	const headings = extractWikiHeadings(markup);
 	if (headingIndex < 0 || headingIndex >= headings.length) return null;
 	const heading = headings[headingIndex];
-	const lines = markup.replace(/\r\n/g, '\n').split('\n');
-	const content = lines.slice(heading.startLine, heading.endLine).join('\n');
-	return { heading, content };
+	const { start, end } = sectionBounds(markup, heading);
+	return { heading, content: markup.slice(start, end) };
 }
 
 /**
@@ -202,11 +215,8 @@ export function replaceWikiSection(
 ): string {
 	const headings = extractWikiHeadings(markup);
 	if (headingIndex < 0 || headingIndex >= headings.length) return markup;
-	const heading = headings[headingIndex];
-	const lines = markup.replace(/\r\n/g, '\n').split('\n');
-	const replacementLines = newSectionContent.replace(/\r\n/g, '\n').split('\n');
-	lines.splice(heading.startLine, heading.endLine - heading.startLine, ...replacementLines);
-	return lines.join('\n');
+	const { start, end } = sectionBounds(markup, headings[headingIndex]);
+	return markup.slice(0, start) + newSectionContent + markup.slice(end);
 }
 
 function escapeHtml(str: string): string {
@@ -233,10 +243,10 @@ export interface WikiListItem {
  * Toggle task state at a specific line in DokuWiki markup.
  */
 export function toggleWikiTask(content: string, lineIndex: number, shiftKey = false): string | null {
-	const lines = content.replace(/\r\n/g, '\n').split('\n');
+	const lines = content.split('\n');
 	if (lineIndex < 0 || lineIndex >= lines.length) return null;
 
-	const line = lines[lineIndex];
+	const line = lines[lineIndex].replace(/\r$/, '');
 	const match = line.match(/^(\s{2,}(?:\*\s+)?)\[([ xXcC])\](.*)$/);
 	if (!match) return null;
 
@@ -251,7 +261,7 @@ export function toggleWikiTask(content: string, lineIndex: number, shiftKey = fa
 		newState = currentState === ' ' ? 'x' : ' ';
 	}
 
-	lines[lineIndex] = `${prefix}[${newState}]${rest}`;
+	lines[lineIndex] = `${prefix}[${newState}]${rest}` + (lines[lineIndex].endsWith('\r') ? '\r' : '');
 	return lines.join('\n');
 }
 

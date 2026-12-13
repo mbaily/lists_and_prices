@@ -94,6 +94,7 @@ Tag todos with hashtags such as `#supermarket`, `#coles`, `#woolworths`, `#kmart
 
 ## Documentation & Guides
 
+- [**Wiki editor**](docs/wiki-editor.md) — Switch between Blocks and Plain text, format text and edit tables on a phone.
 - [**Deployment Guide**](docs/deployment.md): Safe deployments, atomic file sync, health checks, and automatic rollback.
 - [**HTTPS Reverse Proxy**](docs/reverse-proxy.md): Serving under subpaths (e.g. `/lists/` or `/lists_and_prices/`) with Caddy or Nginx.
 - [**Server Storage & Backups**](docs/storage.md): External SQLite database, Y-LevelDB persistence, and token configuration.

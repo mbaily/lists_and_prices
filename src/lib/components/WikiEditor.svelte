@@ -1,7 +1,12 @@
 <script lang="ts">
+	import { tick, untrack } from 'svelte';
+	import WikiBlocks from './WikiBlocks.svelte';
+	import { auth } from '$lib/auth.svelte';
+	import { draftOffset, textareaEdit } from '$lib/wiki/blocks';
+	import type { SelectionRange } from '$lib/wiki/inline';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import { renderDokuWiki, slugifyWikiPage, toggleWikiTask } from '$lib/wiki/dokuwiki';
-	import { readWikiPages } from '$lib/wiki/data';
+	import { readWikiPage, readWikiPages } from '$lib/wiki/data';
 	import { handleWikiEditorKeydown } from '$lib/wiki/editorKeyHandler';
 	import {
 		buildWikiLinkCandidates,
@@ -34,9 +39,32 @@
 		onClose: () => void;
 	} = $props();
 
-	let title = $state(initialTitle || pageId);
-	let content = $state(initialContent);
-	let editSummary = $state(sectionTitle ? `Edit section: ${sectionTitle}` : '');
+	// The parent props follow remote changes. Freeze the baseline for this draft.
+	const baseline = untrack(() => ({
+		id: pageId, title: initialTitle || pageId, content: initialContent,
+		page: readWikiPage(getDoc(), pageId), doc: getDoc(), section: sectionTitle
+	}));
+	const modeKey = 'pnl_wiki_editor:' + auth.username;
+	function rememberedMode() {
+		try { return !readOnly && localStorage.getItem(modeKey) === 'blocks'; }
+		catch { return false; }
+	}
+	let structured = $state(rememberedMode());
+	let blockEditor = $state<WikiBlocks>();
+	let title = $state(baseline.title);
+	let content = $state(baseline.content);
+	let editSummary = $state(baseline.section ? `Edit section: ${baseline.section}` : '');
+	let conflict = $state(false);
+	let latest = $state('');
+	let cursor = $state<SelectionRange>({ start: 0, end: 0 });
+	type Snapshot = { content: string; cursor: SelectionRange };
+	let undo = $state.raw<Snapshot[]>([]);
+	let redo = $state.raw<Snapshot[]>([]);
+	let typingUntil = 0;
+	let nextPosition = -1;
+	let sourceScroll = 0;
+	let previewScroll = 0;
+	let previewEl = $state<HTMLDivElement>();
 	let isMinor = $state(false);
 	let isPreview = $state(false);
 	let showConfirmCancel = $state(false);
@@ -48,10 +76,10 @@
 	let linkListEl = $state<HTMLDivElement | null>(null);
 
 	let viewportHeight = $state('100%');
-	let textareaEl: HTMLTextAreaElement | null = null;
+	let textareaEl = $state<HTMLTextAreaElement>();
 	let isTextareaFocused = $state(false);
 
-	const isDirty = $derived(content !== initialContent || title !== (initialTitle || pageId));
+	const isDirty = $derived(content !== baseline.content || title !== baseline.title);
 
 	// Responsive visual viewport for mobile keyboards (pinned at top: 0)
 	$effect(() => watchVisualViewport((height) => (viewportHeight = height)));
@@ -64,15 +92,92 @@
 		resetViewportScroll();
 	}
 
-	// Textarea manipulation helpers
+	function snapshot(): Snapshot {
+		return { content, cursor: { ...cursor } };
+	}
+
+	function change(text: string, start: number, end = start, typing = false) {
+		if (readOnly) return;
+		const now = Date.now();
+		if (text !== content) {
+			if (!typing || now > typingUntil || cursor.start !== nextPosition || cursor.start !== cursor.end) {
+				undo = [...undo.slice(-99), snapshot()];
+			}
+			redo = [];
+			content = text;
+		}
+		typingUntil = typing ? now + 900 : 0;
+		nextPosition = end;
+		cursor = { start, end };
+	}
+
+	function plainChange(value: string, start: number, end = start, typing = false) {
+		const raw = textareaEdit(content, value);
+		change(raw, draftOffset(raw, start), draftOffset(raw, end), typing);
+	}
+
+	function rememberPlain() {
+		if (!textareaEl) return;
+		cursor = { start: draftOffset(content, textareaEl.selectionStart), end: draftOffset(content, textareaEl.selectionEnd) };
+		sourceScroll = textareaEl.scrollTop;
+	}
+
+	async function restoreCursor() {
+		await tick();
+		if (isPreview) return;
+		if (structured) return blockEditor?.restore();
+		if (!textareaEl) return;
+		textareaEl.focus({ preventScroll: true });
+		const pos = (at: number) => content.slice(0, at).replace(/\r\n/g, '\n').length;
+		textareaEl.setSelectionRange(pos(cursor.start), pos(cursor.end));
+		textareaEl.scrollTop = sourceScroll;
+	}
+
+	function historyStep(forward: boolean) {
+		const target = (forward ? redo : undo).at(-1);
+		if (!target || readOnly) return;
+		if (forward) { undo = [...undo, snapshot()]; redo = redo.slice(0, -1); }
+		else { redo = [...redo, snapshot()]; undo = undo.slice(0, -1); }
+		content = target.content;
+		cursor = target.cursor;
+		typingUntil = 0;
+		void restoreCursor();
+	}
+
+	function keyboardHistory(e: KeyboardEvent) {
+		if (showLinkModal || showConfirmCancel || conflict || !(e.ctrlKey || e.metaKey)) return;
+		if (!(e.target instanceof HTMLElement) || (e.target !== textareaEl && !e.target.closest('[data-field]'))) return;
+		const key = e.key.toLowerCase();
+		if (key !== 'z' && key !== 'y') return;
+		e.preventDefault();
+		historyStep(key === 'y' || e.shiftKey);
+	}
+
+	function switchMode(blocks: boolean) {
+		if (structured === blocks && !isPreview) return;
+		isPreview = false;
+		structured = blocks;
+		typingUntil = 0;
+		try { localStorage.setItem(modeKey, blocks ? 'blocks' : 'plain'); } catch { /* Optional preference. */ }
+		void restoreCursor();
+	}
+
+	async function togglePreview() {
+		if (previewEl) previewScroll = previewEl.scrollTop;
+		isPreview = !isPreview;
+		await tick();
+		if (previewEl) previewEl.scrollTop = previewScroll;
+		else void restoreCursor();
+	}
+
 	function wrapSelection(before: string, after: string, placeholder = 'text') {
 		if (!textareaEl) return;
 		const start = textareaEl.selectionStart;
 		const end = textareaEl.selectionEnd;
-		const selectedText = content.slice(start, end);
+		const selectedText = textareaEl.value.slice(start, end);
 		const replacement = selectedText ? `${before}${selectedText}${after}` : `${before}${placeholder}${after}`;
 		
-		content = content.slice(0, start) + replacement + content.slice(end);
+		plainChange(textareaEl.value.slice(0, start) + replacement + textareaEl.value.slice(end), start + replacement.length);
 
 		// Restore focus and selection
 		requestAnimationFrame(() => {
@@ -92,8 +197,8 @@
 		const end = textareaEl.selectionEnd;
 		
 		// Find start of line
-		const lineStart = content.lastIndexOf('\n', start - 1) + 1;
-		content = content.slice(0, lineStart) + prefix + content.slice(lineStart);
+		const lineStart = textareaEl.value.lastIndexOf('\n', start - 1) + 1;
+		plainChange(textareaEl.value.slice(0, lineStart) + prefix + textareaEl.value.slice(lineStart), start + prefix.length, end + prefix.length);
 
 		requestAnimationFrame(() => {
 			if (!textareaEl) return;
@@ -104,10 +209,11 @@
 	}
 
 	function insertSnippet(snippet: string) {
+		if (structured) { blockEditor?.insert(snippet); return; }
 		if (!textareaEl) return;
 		const start = textareaEl.selectionStart;
 		const end = textareaEl.selectionEnd;
-		content = content.slice(0, start) + snippet + content.slice(end);
+		plainChange(textareaEl.value.slice(0, start) + snippet + textareaEl.value.slice(end), start + snippet.length);
 		
 		requestAnimationFrame(() => {
 			if (!textareaEl) return;
@@ -119,6 +225,13 @@
 
 	function handleSave() {
 		if (readOnly) return;
+		const page = readWikiPage(getDoc(), baseline.id);
+		if (getDoc() !== baseline.doc || baseline.id !== pageId || page?.updatedAt !== baseline.page?.updatedAt ||
+			page?.content !== baseline.page?.content || page?.title !== baseline.page?.title) {
+			latest = page ? page.title + '\n\n' + page.content : 'The page was removed.';
+			conflict = true;
+			return;
+		}
 		releaseFocusAndScroll();
 		onSave({
 			id: pageId,
@@ -142,7 +255,7 @@
 
 		const newContent = toggleWikiTask(content, lineIdx, e.shiftKey);
 		if (newContent !== null) {
-			content = newContent;
+			change(newContent, cursor.start, cursor.end);
 		}
 	}
 
@@ -161,21 +274,8 @@
 		el.focus({ preventScroll: true });
 		el.setSelectionRange(start, end);
 
-		let success = false;
-		try {
-			// In modern browsers, execCommand preserves undo/redo history
-			success = document.execCommand('insertText', false, replacement);
-		} catch {
-			success = false;
-		}
-
-		if (!success) {
-			const val = el.value;
-			el.value = val.slice(0, start) + replacement + val.slice(end);
-			content = el.value;
-		} else {
-			content = el.value;
-		}
+		el.setRangeText(replacement, start, end, 'end');
+		plainChange(el.value, selStart, selEnd);
 
 		el.setSelectionRange(selStart, selEnd);
 		const scrollDiff = el.scrollHeight - scroll;
@@ -187,7 +287,7 @@
 	function handleKeydown(e: KeyboardEvent) {
 		if (readOnly || !textareaEl) return;
 		const action = handleWikiEditorKeydown(
-			content,
+			textareaEl.value,
 			textareaEl.selectionStart,
 			textareaEl.selectionEnd,
 			e
@@ -232,7 +332,7 @@
 
 	function closeLinkModal() {
 		showLinkModal = false;
-		requestAnimationFrame(() => textareaEl?.focus({ preventScroll: true }));
+		void restoreCursor();
 	}
 
 	$effect(() => {
@@ -363,6 +463,8 @@
 	}
 </script>
 
+<svelte:window onkeydown={keyboardHistory} />
+
 <div class="fullscreen-editor-overlay">
 	<div class="visual-viewport-container" style="height: {viewportHeight};">
 		<!-- Header -->
@@ -381,7 +483,7 @@
 					type="button"
 					class="hdr-btn preview-btn"
 					class:active={isPreview}
-					onclick={() => (isPreview = !isPreview)}
+					onclick={togglePreview}
 					title={isPreview ? 'Back to Editor' : 'Preview'}
 					aria-label={isPreview ? 'Back to Editor' : 'Preview'}
 				>
@@ -419,8 +521,17 @@
 			</div>
 		</div>
 
-		<!-- DokuWiki Toolbar (visible in Edit mode) -->
-		{#if !isPreview && !readOnly}
+		{#if !readOnly}
+			<div class="modes">
+				<button aria-pressed={!structured} onclick={() => switchMode(false)}>Plain text</button>
+				<button aria-pressed={structured} onclick={() => switchMode(true)}>Blocks</button>
+				<span></span>
+				<button aria-label="Undo draft change" disabled={!undo.length} onclick={() => historyStep(false)}>↶</button>
+				<button aria-label="Redo draft change" disabled={!redo.length} onclick={() => historyStep(true)}>↷</button>
+			</div>
+		{/if}
+
+		{#if !isPreview && !readOnly && !structured}
 			<div class="wiki-toolbar" role="toolbar" aria-label="DokuWiki formatting toolbar">
 				<div class="btn-group">
 					<button type="button" class="tb-btn" onclick={() => wrapSelection('**', '**', 'bold text')} title="Bold (**text**)"><strong>B</strong></button>
@@ -456,22 +567,30 @@
 		<!-- Editor / Preview Area -->
 		<div class="editor-body">
 			{#if isPreview}
-				<div class="preview-scroll" onclick={handlePreviewClick}>
+				<div class="preview-scroll" bind:this={previewEl} onclick={handlePreviewClick}>
 					<div class="preview-card wiki-rendered">
 						<h1 class="wiki-heading">{title || pageId}</h1>
 						{@html renderDokuWiki(content, { currentSlug: pageId, disableCheckboxes: readOnly })}
 					</div>
 				</div>
+			{:else if structured && !readOnly}
+				<WikiBlocks bind:this={blockEditor} {content} bind:cursor {change} openLink={openLinkModal}
+					save={handleSave} focusChanged={value => isTextareaFocused = value} />
 			{:else}
 				<textarea
 					bind:this={textareaEl}
 					class="monospace-textarea"
-					bind:value={content}
+					value={content.replace(/\r\n/g, '\n')}
+					aria-label="Wiki source"
+					oninput={e => plainChange(e.currentTarget.value, e.currentTarget.selectionStart, e.currentTarget.selectionEnd, true)}
+					onselect={() => { if (document.activeElement === textareaEl) rememberPlain(); }}
+					onkeyup={rememberPlain}
+					onpointerup={rememberPlain}
 					placeholder="Enter DokuWiki markup here...&#10;&#10;====== Page Title ======&#10;Write text with **bold**, //italic//, [[links]], etc."
 					disabled={readOnly}
 					spellcheck="false"
 					onfocus={() => (isTextareaFocused = true)}
-					onblur={() => (isTextareaFocused = false)}
+					onblur={() => { rememberPlain(); isTextareaFocused = false; }}
 					onkeydown={handleKeydown}
 				></textarea>
 			{/if}
@@ -497,6 +616,22 @@
 			</div>
 		{/if}
 	</div>
+
+	{#if conflict}
+		<div class="modal-backdrop">
+			<div class="link-modal conflict" role="dialog" aria-modal="true" aria-label="Page changed">
+				<strong>This page changed while you were editing.</strong>
+				<p>Save paused to protect both versions. Copy your draft before closing and reopening the page.</p>
+				<label>Your draft<textarea readonly value={content} onfocus={e => e.currentTarget.select()}></textarea></label>
+				<label>Latest page<textarea readonly value={latest}></textarea></label>
+				<button onclick={async () => {
+					try { await navigator.clipboard.writeText(content); }
+					catch { window.prompt('Copy your draft', content); }
+				}}>Copy draft</button>
+				<button onclick={() => conflict = false}>Keep editing</button>
+			</div>
+		</div>
+	{/if}
 
 	<!-- Unsaved changes confirmation dialog -->
 	{#if showConfirmCancel}
@@ -686,6 +821,16 @@
 </div>
 
 <style>
+	.modes { display: flex; align-items: center; gap: .2rem; flex: none; background: var(--bg2); padding: 0 .45rem; border-bottom: 1px solid var(--border); }
+	.modes span { flex: 1; }
+	.modes button, .conflict button { color: var(--text); background: transparent; border: none; border-radius: .5rem; padding: 0 .7rem; min-height: 44px; min-width: 44px; font-size: .95rem; cursor: pointer; }
+	.modes button[aria-pressed=true], .conflict button { color: white; background: #4f46e5; }
+	.modes span ~ button { font-size: 1.45rem; }
+	.modes button:disabled { opacity: .4; }
+	.conflict { padding: 1rem; gap: .6rem; overflow: auto; }
+	.conflict textarea { width: 100%; min-height: 5rem; font-size: 1rem; }
+	@media (pointer: coarse) { .editor-toolbar .hdr-btn { min-height: 44px; min-width: 44px; } }
+
 	.fullscreen-editor-overlay {
 		position: fixed;
 		inset: 0;

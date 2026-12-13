@@ -266,7 +266,7 @@
 	});
 
 	const defaultPageContent = $derived.by(() => {
-		if (currentPage?.content) return currentPage.content;
+		if (currentPage) return currentPage.content;
 		if (linkedEntity) {
 			if (linkedEntity.type === 'item') {
 				return `====== ${linkedEntity.name} ======\n\nDedicated wiki documentation for [[item:${linkedEntity.id}|${linkedEntity.name}]].\n\n`;
