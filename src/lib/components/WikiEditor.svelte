@@ -437,12 +437,12 @@
 				</div>
 				<div class="toolbar-divider"></div>
 				<div class="btn-group">
-					<button type="button" class="tb-btn" onclick={() => insertPrefix('  * ')} title="Unordered list (  * item)">• List</button>
-					<button type="button" class="tb-btn" onclick={() => insertPrefix('  - ')} title="Ordered list (  - item)">1. List</button>
-					<button type="button" class="tb-btn" onclick={() => insertPrefix('  [ ] ')} title="Task checkbox list (  [ ] item)">☑ Task</button>
-					<button type="button" class="tb-btn" onclick={() => insertSnippet('\n^ Header 1 ^ Header 2 ^\n| Row 1 Col 1 | Row 1 Col 2 |\n')} title="Table template">⊞ Table</button>
-					<button type="button" class="tb-btn" onclick={() => insertSnippet('\n----\n')} title="Horizontal rule (----)">— Line</button>
-					<button type="button" class="tb-btn" onclick={() => wrapSelection('<code>\n', '\n</code>', 'code block')} title="Code block (&lt;code&gt;...&lt;/code&gt;)">[code]</button>
+					<button type="button" class="tb-btn" onclick={() => insertPrefix('  * ')} title="Unordered list (  * item)" aria-label="Unordered list">•</button>
+					<button type="button" class="tb-btn" onclick={() => insertPrefix('  - ')} title="Ordered list (  - item)" aria-label="Ordered list">1.</button>
+					<button type="button" class="tb-btn" onclick={() => insertPrefix('  [ ] ')} title="Task checkbox list (  [ ] item)" aria-label="Task checkbox list">☑</button>
+					<button type="button" class="tb-btn" onclick={() => insertSnippet('\n^ Header 1 ^ Header 2 ^\n| Row 1 Col 1 | Row 1 Col 2 |\n')} title="Table template" aria-label="Table template">⊞</button>
+					<button type="button" class="tb-btn" onclick={() => insertSnippet('\n----\n')} title="Horizontal rule (----)" aria-label="Horizontal rule">—</button>
+					<button type="button" class="tb-btn" onclick={() => wrapSelection('<code>\n', '\n</code>', 'code block')} title="Code block (&lt;code&gt;...&lt;/code&gt;)" aria-label="Code block">&lt;/&gt;</button>
 				</div>
 				<div class="toolbar-divider"></div>
 				<div class="btn-group">
