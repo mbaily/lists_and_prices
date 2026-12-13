@@ -997,7 +997,7 @@
 				</div>
 			{:else}
 				<!-- Current Page Content View -->
-				<div class="wiki-content-scroll" onclick={handleContentClick}>
+				<div class="wiki-content-scroll current-article" onclick={handleContentClick}>
 					<div class="wiki-article-card">
 						<!-- Namespace Breadcrumbs (scrolls with content) -->
 						<nav class="wiki-breadcrumbs" aria-label="Namespace breadcrumbs">
@@ -1029,9 +1029,9 @@
 								</a>
 							{/each}
 							<span class="bc-sep">:</span>
-							<span class="bc-current" title="Page: {currentPage?.title || linkedEntity?.name || pageBaseName}">
+							<h1 class="bc-current" aria-current="page" title="Page: {currentPage?.title || linkedEntity?.name || pageBaseName}">
 								📄 <span class="bc-name">{currentPage?.title || linkedEntity?.name || pageBaseName}</span>
-							</span>
+							</h1>
 						</nav>
 
 						<!-- Visited Page Trace (Session Breadcrumbs) -->
@@ -1063,38 +1063,32 @@
 						{/if}
 
 						{#if currentPage}
-							<!-- Page Title & Meta -->
-							<div class="article-meta-header">
-								<div class="article-title-row">
-									<h1 class="page-main-heading">{currentPage.title}</h1>
-									{#if linkedEntity}
-										<a
-											href={linkedEntity.type === 'item' ? `#item:${encodeURIComponent(linkedEntity.id)}` : `#l/${encodeURIComponent(linkedEntity.id)}`}
-											class="entity-jump-icon-btn"
-											onclick={(e) => {
-												if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-												e.preventDefault();
-												jumpToLinkedEntity();
-											}}
-											title="Jump to {linkedEntity.type === 'item' ? (linkedEntity.isNote ? 'Note' : 'Todo') : 'List'}: {linkedEntity.name}"
-											aria-label="Jump to {linkedEntity.type === 'item' ? (linkedEntity.isNote ? 'Note' : 'Todo') : 'List'}"
-										>
-											{linkedEntity.type === 'item' ? (linkedEntity.isNote ? '📝' : '☑️') : '📋'}
-										</a>
-									{/if}
-								</div>
-								<div class="page-metadata-bar">
-									<span class="page-slug-badge">{currentPage.id}</span>
+							<div class="page-metadata-bar">
+								{#if linkedEntity}
+									<a
+										href={linkedEntity.type === 'item' ? `#item:${encodeURIComponent(linkedEntity.id)}` : `#l/${encodeURIComponent(linkedEntity.id)}`}
+										class="entity-jump-icon-btn"
+										onclick={(e) => {
+											if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+											e.preventDefault();
+											jumpToLinkedEntity();
+										}}
+										title="Jump to {linkedEntity.type === 'item' ? (linkedEntity.isNote ? 'Note' : 'Todo') : 'List'}: {linkedEntity.name}"
+										aria-label="Jump to {linkedEntity.type === 'item' ? (linkedEntity.isNote ? 'Note' : 'Todo') : 'List'}"
+									>
+										{linkedEntity.type === 'item' ? (linkedEntity.isNote ? '📝' : '☑️') : '📋'}
+									</a>
+								{/if}
+								<span class="page-slug-badge">{currentPage.id}</span>
+								<span class="meta-dot">•</span>
+								<span class="meta-time">Updated {formatDate(currentPage.updatedAt)}</span>
+								{#if currentPage.lastSummary}
 									<span class="meta-dot">•</span>
-									<span class="meta-time">Updated {formatDate(currentPage.updatedAt)}</span>
-									{#if currentPage.lastSummary}
-										<span class="meta-dot">•</span>
-										<span class="meta-summary">"{currentPage.lastSummary}"</span>
-									{/if}
-									{#if currentPage.isMinor}
-										<span class="minor-badge">minor</span>
-									{/if}
-								</div>
+									<span class="meta-summary">"{currentPage.lastSummary}"</span>
+								{/if}
+								{#if currentPage.isMinor}
+									<span class="minor-badge">minor</span>
+								{/if}
 							</div>
 
 							<!-- Rendered DokuWiki HTML -->
@@ -1546,8 +1540,8 @@
 		display: flex;
 		align-items: center;
 		flex-wrap: wrap;
-		gap: 0.35rem;
-		padding: 0 0 0.75rem;
+		gap: 0.1rem 0.35rem;
+		padding-bottom: 0.2rem;
 		font-size: 0.85rem;
 		color: var(--text2);
 	}
@@ -1574,6 +1568,9 @@
 		user-select: none;
 	}
 	.bc-current {
+		margin: 0;
+		font-size: inherit;
+		overflow-wrap: anywhere;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.25rem;
@@ -1801,6 +1798,12 @@
 		overflow-y: auto;
 		padding: 1.5rem 1rem;
 	}
+	.current-article {
+		padding-top: 0.35rem;
+	}
+	.wiki-rendered-body > :global(:first-child) {
+		margin-top: 0;
+	}
 	.wiki-article-card {
 		width: 100%;
 		padding-bottom: 4rem;
@@ -1813,7 +1816,6 @@
 		flex-wrap: wrap;
 		margin-bottom: 0.5rem;
 	}
-	.article-title-row .page-main-heading,
 	.article-title-row h2 {
 		margin: 0;
 	}
@@ -1846,11 +1848,6 @@
 		font-size: 1.05rem;
 	}
 
-	.article-meta-header {
-		margin-bottom: 1.5rem;
-		padding-bottom: 0.75rem;
-		border-bottom: 1px solid var(--border);
-	}
 	.page-main-heading {
 		font-size: 2rem;
 		margin: 0 0 0.5rem;
@@ -1860,7 +1857,11 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.5rem;
+		gap: 0.15rem 0.4rem;
+		overflow-wrap: anywhere;
+		padding-bottom: 0.3rem;
+		margin-bottom: 0.45rem;
+		border-bottom: 1px solid var(--border);
 		font-size: 0.85rem;
 		color: var(--text2);
 	}
@@ -2266,8 +2267,8 @@
 		gap: 0.35rem;
 		font-size: 0.8rem;
 		color: var(--text2);
-		margin: 0.4rem 0 1rem;
-		padding: 0.3rem 0.6rem;
+		margin: 0 0 0.25rem;
+		padding: 0.15rem 0.4rem;
 		background: var(--bg2);
 		border-radius: 4px;
 		border: 1px solid var(--border);
