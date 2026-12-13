@@ -60,7 +60,11 @@
 	let renameId = $state('');
 	let renameTitle = $state('');
 	let renameError = $state('');
-	let copyFeedback = $state(false);
+	type LinkKind = 'wiki' | 'web';
+	let copyFeedback = $state<LinkKind | null>(null);
+	let copyTimer: ReturnType<typeof setTimeout> | undefined;
+	// Use an absolute target even if the destination namespace has a page of the same name.
+	const internalLink = $derived(`[[wiki::${currentPageId}]]`);
 
 	let viewportHeight = $state('100%');
 
@@ -127,6 +131,7 @@
 	});
 
 	onDestroy(() => {
+		clearTimeout(copyTimer);
 		if (typeof window !== 'undefined') {
 			const currentHash = window.location.hash;
 			if (currentHash.startsWith('#wiki') || currentHash.startsWith('#w/')) {
@@ -628,21 +633,30 @@
 		isEditing = true;
 	}
 
-	function copyLink() {
-		const url = typeof window !== 'undefined'
-			? `${window.location.origin}${window.location.pathname}#wiki:${encodeURI(currentPageId)}`
-			: `[[wiki:${currentPageId}]]`;
-		navigator.clipboard.writeText(url).catch(() => {
+	async function copyLink(kind: LinkKind) {
+		const text = kind === 'wiki' ? internalLink
+			: `${window.location.origin}${window.location.pathname}#wiki:${encodeURI(currentPageId)}`;
+		try {
+			await navigator.clipboard.writeText(text);
+		} catch {
 			const ta = document.createElement('textarea');
-			ta.value = url;
+			ta.value = text;
 			ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
 			document.body.appendChild(ta);
-			ta.select();
-			document.execCommand('copy');
-			document.body.removeChild(ta);
-		});
-		copyFeedback = true;
-		setTimeout(() => { copyFeedback = false; }, 2000);
+			let copied = false;
+			try {
+				ta.select();
+				copied = document.execCommand('copy');
+			} catch { /* Offer manual copying below. */ }
+			finally { ta.remove(); }
+			if (!copied) {
+				window.prompt('Copy this link:', text);
+				return;
+			}
+		}
+		clearTimeout(copyTimer);
+		copyFeedback = kind;
+		copyTimer = setTimeout(() => { copyFeedback = null; }, 2000);
 	}
 
 	function formatDate(isoStr: string): string {
@@ -742,11 +756,20 @@
 				<button
 					type="button"
 					class="hdr-btn"
-					onclick={copyLink}
-					title={copyFeedback ? 'Copied URL to clipboard!' : `Copy Web URL (#wiki:${currentPageId})`}
+					onclick={() => copyLink('wiki')}
+					title={copyFeedback === 'wiki' ? 'Copied wiki link!' : `Copy Internal Wiki Link (${internalLink})`}
+					aria-label="Copy Internal Wiki Link"
+				>
+					{copyFeedback === 'wiki' ? '✓' : '[[…]]'}
+				</button>
+				<button
+					type="button"
+					class="hdr-btn"
+					onclick={() => copyLink('web')}
+					title={copyFeedback === 'web' ? 'Copied URL to clipboard!' : `Copy Web URL (#wiki:${currentPageId})`}
 					aria-label="Copy Web URL"
 				>
-					{copyFeedback ? '✓' : '🔗'}
+					{copyFeedback === 'web' ? '✓' : '🔗'}
 				</button>
 				{#if !commitState.isHistorical && currentPage && isWikiPageRenamable(currentPageId)}
 					<button
