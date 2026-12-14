@@ -387,7 +387,7 @@
             ? nearbyStops([stop.location], null, tripRadius, tripErrands).map(found => ({ ...found, distanceKm: stop.distanceKm })) : []);
         return [...tripStops, ...extra];
     });
-    const dayPlan = $derived(orderMoveLegs(planDayStops({ stops: stopsForDay, errands: tripErrands, isLocationOptional: isLocationOptionalErrand, places: errandPlaces, visits: nearbyDay.visited, order: nearbyDay.order, added: addedStops, customLocations, origin }), stopsForDay, nearbyDay.order));
+    const dayPlan = $derived(orderMoveLegs(planDayStops({ stops: stopsForDay, errands: tripErrands, isLocationOptional: isLocationOptionalErrand, places: errandPlaces, visits: nearbyDay.visited, order: nearbyDay.order, added: addedStops, customLocations, origin }), stopsForDay, nearbyDay.order, tripErrands));
     /** Where each planned errand or leg is, so a waiting leg can say what it waits for. */
     const plannedStopById = $derived(new Map(dayPlan.stops.flatMap(stop => stop.errands.map(errand => [errand.item.id, stop] as const))));
     const unavailableIds = $derived(new Set(dayPlan.unavailable.map(errand => errand.item.id)));

@@ -111,7 +111,7 @@ const baseKey = (stop: DayStop) => stop.repeatOf ?? stop.key;
  * there. Otherwise the leg stays grouped under its existing single stop (never creating a
  * duplicate repeat visit). Stops left without errands are dropped, except ones you added.
  */
-export function orderMoveLegs(plan: DayPlan, candidates: readonly NearbyStop[], order: readonly string[] = []): DayPlan {
+export function orderMoveLegs(plan: DayPlan, candidates: readonly NearbyStop[], order: readonly string[] = [], errands?: readonly Errand[]): DayPlan {
     const stops: DayStop[] = plan.stops.map(stop => ({ ...stop, errands: [...stop.errands] }));
     const covers = new Map<string, Set<string>>();
     for (const candidate of candidates) {
@@ -222,10 +222,31 @@ export function orderMoveLegs(plan: DayPlan, candidates: readonly NearbyStop[], 
     }
 
     const legSortOrder = (errand: Errand) => errand.leg ? errand.leg.index : 0;
+    const explicitOrder = errands ? new Map(errands.map((errand, index) => [errand.item.id, index])) : null;
+    const candidateOrderByLocation = new Map(
+        candidates.map(candidate => [candidate.location.id, new Map(candidate.errands.map((errand, index) => [errand.item.id, index]))])
+    );
+    const sortStopErrands = (stop: DayStop): Errand[] => {
+        const fallbackOrder = stop.location ? candidateOrderByLocation.get(stop.location.id) : undefined;
+        const posMap = explicitOrder ?? fallbackOrder;
+        return stop.errands
+            .map((errand, index) => ({ errand, index }))
+            .sort((a, b) => {
+                const legDiff = legSortOrder(a.errand) - legSortOrder(b.errand);
+                if (legDiff !== 0) return legDiff;
+                if (posMap) {
+                    const aPos = posMap.get(a.errand.item.id);
+                    const bPos = posMap.get(b.errand.item.id);
+                    if (aPos !== undefined && bPos !== undefined && aPos !== bPos) return aPos - bPos;
+                }
+                return a.index - b.index;
+            })
+            .map(({ errand }) => errand);
+    };
     return {
         ...plan,
         stops: stops
             .filter(stop => stop.errands.length > 0 || stop.added || !touched.has(stop))
-            .map(stop => ({ ...stop, errands: [...stop.errands].sort((a, b) => legSortOrder(a) - legSortOrder(b)) }))
+            .map(stop => ({ ...stop, errands: sortStopErrands(stop) }))
     };
 }

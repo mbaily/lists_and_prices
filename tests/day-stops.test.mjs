@@ -420,3 +420,45 @@ test('Trip Stops report formats inline and one-per-line modes with a per-errand 
         assert.match(stackedHtml, new RegExp(`class="trip-stop-marker" aria-hidden="true">${TRIP_STOPS_ERRAND_MARKER}</span><span>Bread &lt;rye&gt;</span>`));
     } finally { app.dispose(); }
 });
+
+test('tasks within a trip stop keep original list order across placed #errand items, return visits, and merged locations', () => {
+    const { app, list, plan, visit } = setup();
+    try {
+        const loyola = { id: 'custom-loyola', name: 'Loyola Crt', tags: ['loyolacrt'], latitude: -37.71, longitude: 145.08 };
+        const loyolaDup = { id: 'custom-loyola-2', name: 'loyola crt.', tags: ['garage'], latitude: -37.71, longitude: 145.08 };
+        const first = app.data.createItem(list, 'Present #loyolacrt');
+        const placed = app.data.createItem(list, 'Metal ruler #errand');
+        const merged = app.data.createItem(list, 'Tools #garage');
+        const third = app.data.createItem(list, 'Shorts #loyolacrt');
+        const fourth = app.data.createItem(list, 'Mouse pad #loyolacrt');
+        app.data.setErrandPlace(placed, 'Loyola Crt', 'errand');
+
+        let result = plan([loyola, loyolaDup], { customLocations: [loyola, loyolaDup] });
+        assert.equal(result.stops.length, 1);
+        assert.deepEqual(
+            result.stops[0].errands.map(errand => errand.item.id),
+            [first, placed, merged, third, fourth],
+            'placed #errand and merged same-name location errands stay in original list order'
+        );
+
+        // Visiting Loyola Crt rules out existing items; adding a newer item at the bottom
+        // keeps the earlier return-visit items ahead of the new item in original list order.
+        visit([loyola, loyolaDup], 'custom-loyola', { customLocations: [loyola, loyolaDup] });
+        const fifth = app.data.createItem(list, 'SSD #loyolacrt');
+        result = plan([loyola, loyolaDup], { customLocations: [loyola, loyolaDup] });
+        assert.deepEqual(
+            result.stops[0].errands.map(errand => errand.item.id),
+            [first, placed, merged, third, fourth, fifth],
+            'return-visit errands stay ahead of later-in-list new errands'
+        );
+
+        // Reordering an item in the source list updates the task order inside the stop.
+        app.data.reorderSiblings(list, null, 5, 1);
+        result = plan([loyola, loyolaDup], { customLocations: [loyola, loyolaDup] });
+        assert.deepEqual(
+            result.stops[0].errands.map(errand => errand.item.id),
+            [first, fifth, placed, merged, third, fourth],
+            'moving a task up in the list moves it up in the trip stop'
+        );
+    } finally { app.dispose(); }
+});

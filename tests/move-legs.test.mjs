@@ -220,3 +220,22 @@ test('multiple waiting legs at a stop dragged before pickup move together withou
         assert.equal(result.stops[1].repeatOf, undefined);
     } finally { app.dispose(); }
 });
+
+test('trip stops keep original list order across move leg 1, placed #errand, and location-tagged tasks', () => {
+    const { app, legs, list, plan } = setup();
+    try {
+        const present = app.data.createItem(list, 'Bring present #loyolacrt -> #hawkerst');
+        const ruler = app.data.createItem(list, 'Target metal ruler #errand');
+        const shorts = app.data.createItem(list, 'FILA shorts #loyolacrt');
+        const mousepad = app.data.createItem(list, 'Logitech mouse pad #loyolacrt');
+        const ssd = app.data.createItem(list, 'PNY SSD #loyolacrt');
+        app.data.setErrandPlace(ruler, 'Loyola Crt', 'errand');
+
+        const result = plan();
+        const loyolaStop = result.stops.find(stop => stop.key === 'loyola');
+        assert.deepEqual(
+            loyolaStop.errands.map(legs.sourceItemId),
+            [present, ruler, shorts, mousepad, ssd]
+        );
+    } finally { app.dispose(); }
+});

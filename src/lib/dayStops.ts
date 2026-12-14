@@ -209,9 +209,14 @@ export function planDayStops({ stops, errands, isLocationOptional, places, visit
     }
 
     planned.push(...[...customLinked.values(), ...typed.values()].sort((a, b) => a.name.localeCompare(b.name)));
+    const errandPosition = new Map(errands.map((errand, index) => [errand.item.id, index]));
+    const sortErrands = (list: readonly Errand[]) => list
+        .map((errand, index) => ({ errand, order: errandPosition.get(errand.item.id) ?? Infinity, index }))
+        .sort((a, b) => a.order - b.order || a.index - b.index)
+        .map(({ errand }) => errand);
     const position = new Map(order.map((key, index) => [key, index]));
-    const sorted = planned.map((stop, index) => ({ stop: { ...stop, errands: dedupeMultiPlaceErrands(stop.errands) }, index }))
+    const sorted = planned.map((stop, index) => ({ stop: { ...stop, errands: dedupeMultiPlaceErrands(sortErrands(stop.errands)) }, index }))
         .sort((a, b) => (position.get(a.stop.key) ?? Infinity) - (position.get(b.stop.key) ?? Infinity) || a.index - b.index)
         .map(({ stop }) => stop);
-    return { stops: sorted, needsPlace, unavailable: dedupeMultiPlaceErrands([...again.unavailable, ...typedUnavailable]), alternatives: fresh.alternatives };
+    return { stops: sorted, needsPlace, unavailable: dedupeMultiPlaceErrands(sortErrands([...again.unavailable, ...typedUnavailable])), alternatives: fresh.alternatives };
 }
