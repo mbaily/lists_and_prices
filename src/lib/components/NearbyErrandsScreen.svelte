@@ -37,8 +37,9 @@
     import type { BillSection } from '$lib/billsInclude';
     import type { CalendarSection } from '$lib/calendarInclude';
 
-    let { onBack, onOpenList, onOpenItem, reportRadius, reportContent }: { onBack?: () => void; onOpenList?: (listId: string) => void; onOpenItem?: (listId: string, itemId: string) => void; reportRadius?: number; reportContent?: Snippet<[DayPlan, boolean, string[]]> } = $props();
+    let { onBack, onOpenList, onOpenItem, reportRadius, reportContent, initialSection }: { onBack?: () => void; onOpenList?: (listId: string) => void; onOpenItem?: (listId: string, itemId: string) => void; reportRadius?: number; reportContent?: Snippet<[DayPlan, boolean, string[]]>; initialSection?: NearbySectionId } = $props();
     const restoredReturn = untrack(() => reportRadius === undefined ? consumeNearbyReturnSnapshot() : null);
+    const initialStartSection = untrack(() => reportRadius === undefined ? initialSection : undefined);
     function openPill(pill: ReturnType<typeof nearbyListPills>[number]) {
         if (pill.id.startsWith('list:')) onOpenList?.(pill.list.id);
         else onOpenItem?.(pill.list.id, pill.errands[0].inclusion?.sourceItemId ?? pill.errands[0].item.id);
@@ -214,7 +215,7 @@
     let showLocationFree = $state(restoredReturn?.openDetails.locationFree ?? false);
     let showAvailableTags = $state(restoredReturn?.openDetails.availableTags ?? false);
     let showSettings = $state(restoredReturn?.openDetails.settings ?? false);
-    let activeSection = $state<NearbySectionId>(restoredReturn?.activeSection ?? 'nearby');
+    let activeSection = $state<NearbySectionId>(restoredReturn?.activeSection ?? initialStartSection ?? 'nearby');
     let highlightedTarget = $state<string | null>(null);
     let suppressSpyUntil = 0;
 
@@ -297,7 +298,12 @@
         scrollIndexChipIntoView(snapshot.activeSection);
     }
     onMount(() => {
-        if (!restoredReturn) return;
+        if (!restoredReturn) {
+            if (initialStartSection && initialStartSection !== 'nearby') {
+                void jumpToSection(initialStartSection);
+            }
+            return;
+        }
         suppressSpyUntil = Date.now() + 250;
         void tick().then(() => {
             restoreReturnScroll(restoredReturn);

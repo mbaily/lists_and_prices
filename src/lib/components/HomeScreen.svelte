@@ -1706,7 +1706,7 @@ ${bodyHtml}
 {/if}
 
 {#if showNearby}
-	<NearbyErrandsScreen onBack={() => { clearNearbyReturnSnapshot(); showNearby = false; }} onOpenList={openFromNearby} onOpenItem={openFromNearby} />
+	<NearbyErrandsScreen initialSection={settings.nearbyStartSection} onBack={() => { clearNearbyReturnSnapshot(); showNearby = false; }} onOpenList={openFromNearby} onOpenItem={openFromNearby} />
 {:else if openSheetId}
 	<SpreadsheetScreen sheetId={openSheetId} onBack={() => openSheetId = null} />
 {:else if openListId}

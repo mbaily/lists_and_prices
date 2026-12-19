@@ -258,6 +258,21 @@
 				Use built-in Melbourne locations and suburbs
 			</label>
 			<p class="hint">Off by default: rely on your saved locations, location-free hashtags and typed places in Trip stops. Saved on this device only.</p>
+			<div class="field-group">
+				<span class="field-label">Car icon opens</span>
+				<div class="toggle-row">
+					<button
+						class="theme-btn"
+						class:active={settings.nearbyStartSection === 'nearby'}
+						onclick={() => updateSettings({ nearbyStartSection: 'nearby' })}
+					>Nearby errands</button>
+					<button
+						class="theme-btn"
+						class:active={settings.nearbyStartSection === 'trip-stops'}
+						onclick={() => updateSettings({ nearbyStartSection: 'trip-stops' })}
+					>Trip stops</button>
+				</div>
+			</div>
 		</section>
 
 		<section>
