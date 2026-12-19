@@ -3,19 +3,35 @@
 	import { registerSW } from 'virtual:pwa-register';
 	import { applyTheme, applyItemSpacing } from '$lib/settings.svelte';
 	import { watchBrowserStorage } from '$lib/browserStorage.svelte';
-	import { reconnectYjs, refreshSyncPreference, saveLocalData } from '$lib/yjsStore.svelte';
+	import { idbSynced, localSaveState, reconnectYjs, refreshSyncPreference, saveLocalData } from '$lib/yjsStore.svelte';
 	import '../app.css';
 
 	let { children } = $props();
+	let mounted = $state(false);
+	let stopStorage: (() => void) | null = null;
+
+	function startStorageWatch() {
+		if (!mounted || stopStorage) return;
+		stopStorage = watchBrowserStorage();
+	}
+
+	// Defer navigator.storage / caches probes until local IndexedDB finishes
+	// opening so WebKit's storage daemon doesn't contend during cold start.
+	$effect(() => {
+		if (mounted && (idbSynced.done || localSaveState.status === 'error')) {
+			startStorageWatch();
+		}
+	});
 
 	onMount(() => {
+		mounted = true;
 		document.getElementById('startup-loading')?.remove();
 		registerSW({ immediate: true });
 		applyTheme();
 		applyItemSpacing();
 		// @ts-expect-error injected by Vite
 		window.APP_VERSIONS = { svelte: __SVELTE_VERSION__, yjs: __YJS_VERSION__ };
-		const stopStorage = watchBrowserStorage();
+		const storageTimer = setTimeout(startStorageWatch, 1500);
 		const visibility = () => {
 			if (document.visibilityState === 'visible') reconnectYjs();
 			else void saveLocalData();
@@ -27,7 +43,10 @@
 		window.addEventListener('storage', storage);
 		document.addEventListener('visibilitychange', visibility);
 		return () => {
-			stopStorage();
+			mounted = false;
+			clearTimeout(storageTimer);
+			stopStorage?.();
+			stopStorage = null;
 			window.removeEventListener('online', reconnectYjs);
 			window.removeEventListener('storage', storage);
 			document.removeEventListener('visibilitychange', visibility);

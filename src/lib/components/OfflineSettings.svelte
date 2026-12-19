@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { auth, login } from '$lib/auth.svelte';
 	import { storageState, checkBrowserStorage } from '$lib/browserStorage.svelte';
-	import { syncState, localSaveState, idbSynced, setAutomaticSync, syncNow, reconnectYjs, saveLocalData } from '$lib/yjsStore.svelte';
+	import { yjsUrl } from '$lib/urls';
+	import { syncState, localSaveState, idbSynced, setAutomaticSync, syncNow, reconnectYjs, saveLocalData, retryLocalLoad } from '$lib/yjsStore.svelte';
 	import LocalSyncStatus from './LocalSyncStatus.svelte';
 
 	let password = $state('');
@@ -45,6 +46,7 @@
 		<button disabled={!idbSynced.done || syncState.syncing || auth.needsLogin} onclick={() => syncNow()}>{syncState.syncing ? 'Syncing…' : 'Sync now'}</button>
 		<button disabled={storageState.checking} onclick={() => checkBrowserStorage(true)}>{storageState.checking ? 'Checking storage…' : 'Protect offline storage'}</button>
 		{#if localSaveState.status === 'error' && idbSynced.done}<button onclick={saveLocalData}>Retry saving</button>{/if}
+		{#if localSaveState.status === 'error' && !idbSynced.done}<button onclick={() => retryLocalLoad(yjsUrl())}>Retry loading</button>{/if}
 	</div>
 	{#if storageState.usage !== null}<p class="hint">App storage used: {(storageState.usage / 1048576).toFixed(1)} MB{storageState.quota !== null ? ` of approximately ${(storageState.quota / 1048576).toFixed(0)} MB available to the app` : ''}.</p>{/if}
 	{#if localSaveState.error}<p class="error" role="alert">{localSaveState.error}</p>{/if}

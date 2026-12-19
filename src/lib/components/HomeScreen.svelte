@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { appUrl } from '$lib/urls';
+	import { appUrl, yjsUrl } from '$lib/urls';
 	import { tick, untrack } from 'svelte';
 	import {
 		mergeSavedSearches,
@@ -39,7 +39,7 @@
 		readListFolders
 	} from '$lib/data';
 	import { listFolderPathLabel } from '$lib/listFolders';
-	import { workspace, syncState, docState, idbSynced, commitState, exitCommitView, undoLastAction, canUndo, getUndoCount } from '$lib/yjsStore.svelte';
+	import { workspace, syncState, docState, idbSynced, localSaveState, retryLocalLoad, commitState, exitCommitView, undoLastAction, canUndo, getUndoCount } from '$lib/yjsStore.svelte';
 	import { auth } from '$lib/auth.svelte';
 	import { settings, updateSettings } from '$lib/settings.svelte';
 	import { createSearchMatcher, searchTerms, matchedTermIndexes, groupSearchResults, type SearchMode, type SearchGrouping, type SearchGroup } from '$lib/homeSearch';
@@ -2145,7 +2145,15 @@ ${bodyHtml}
 		<!-- Local database loading state -->
 		{#if !idbSynced.done}
 			<div class="empty-prompt">
-				<p>Loading data from local storage...</p>
+				{#if localSaveState.status === 'error'}
+					<p role="alert">{localSaveState.error ?? 'Could not load data from this device.'}</p>
+					<div class="empty-prompt-actions">
+						<button onclick={() => retryLocalLoad(yjsUrl())}>Retry</button>
+						<button onclick={() => window.location.reload()}>Reload page</button>
+					</div>
+				{:else}
+					<p>Loading data from local storage...</p>
+				{/if}
 			</div>
 		{:else if awaitingInitialSync}
 			<div class="empty-prompt" role="status" aria-live="polite">
@@ -3070,6 +3078,12 @@ ${bodyHtml}
 		text-align: center;
 		padding: 2rem 1rem;
 		color: var(--text2);
+	}
+	.empty-prompt-actions {
+		display: flex;
+		justify-content: center;
+		gap: 0.75rem;
+		flex-wrap: wrap;
 	}
 	.empty-prompt button {
 		margin-top: 0.75rem;

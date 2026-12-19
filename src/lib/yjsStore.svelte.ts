@@ -170,7 +170,7 @@ export function initYjs(username: string, wsUrl: string) {
 		cacheState.written = persistence.bytesWritten ? { ...persistence.bytesWritten } : null;
 		_stopCacheMaintenance = maintainCache({
 			compact: () => compactLocalCache({ force: false }),
-			records: () => persistence.storedRecords ?? 0,
+			shouldCompact: () => persistence.needsCompaction?.() ?? false,
 			onSaved: listener => { persistence.on('saved', listener); return () => persistence.off?.('saved', listener); },
 			onError: (error, trigger) => {
 				if (_doc !== doc) return;
@@ -227,6 +227,12 @@ export function getDoc(): Y.Doc {
 }
 
 export function getDocumentUsername(): string | null { return _username; }
+
+/** Retry opening local IndexedDB after a startup stall or transient error. */
+export function retryLocalLoad(wsUrl: string) {
+	if (!_username || idbSynced.done) return;
+	initYjs(_username, wsUrl);
+}
 
 /** All application mutations must explicitly target a writable live document. */
 export function getMutableDoc(): Y.Doc {
@@ -524,17 +530,23 @@ export function syncNow(): Promise<void> {
 export function compactLocalCache({ force = true }: { force?: boolean } = {}): Promise<CacheCompaction> {
 	if (_compaction) return _compaction;
 	const doc = _doc;
-	const db = _idbProvider?.db;
-	if (!doc || !db || !idbSynced.done) return Promise.reject(new Error('Local data is still loading.'));
+	const persistence = _idbProvider;
+	if (!doc || !persistence || !idbSynced.done) return Promise.reject(new Error('Local data is still loading.'));
+	const openDb = persistence.getDatabase
+		? persistence.getDatabase()
+		: persistence.db
+			? Promise.resolve(persistence.db)
+			: Promise.reject(new Error('Local data is still loading.'));
 	cacheState.compacting = true;
 	cacheState.error = null;
-	_compaction = compactCache(db, { force }).then(result => {
+	_compaction = openDb.then(db => compactCache(db, { force })).then(result => {
 		if (_doc === doc) {
 			cacheState.storedBytes = result.bytesAfter;
 			cacheState.storedRecords = result.recordsAfter;
-			if (_idbProvider?.db === db) {
-				_idbProvider.storedRecords = result.recordsAfter;
-				if (result.written) _idbProvider.bytesWritten = result.written;
+			if (_idbProvider === persistence) {
+				if (!result.skipped && persistence.recordCompaction) persistence.recordCompaction(result.recordsAfter, result.bytesAfter);
+				else persistence.storedRecords = result.recordsAfter;
+				if (result.written) persistence.bytesWritten = result.written;
 			}
 			if (result.written) cacheState.written = { ...result.written };
 			if (result.skipped) return result;

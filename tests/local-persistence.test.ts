@@ -150,3 +150,149 @@ test('writes by an older client invalidate its cached confirmation even without 
 		assert.equal(next.pendingSync, true);
 	} finally { await next.destroy(); nextDoc.destroy(); }
 });
+
+test('a stalled indexedDB.open automatically retries, recovers data, and closes any late handle', async () => {
+	const { doc, local, name } = await fixture();
+	doc.getMap('items').set('saved', 'before-hang');
+	await local.flush();
+	await local.destroy();
+	doc.destroy();
+
+	const realOpen = indexedDB.open.bind(indexedDB);
+	let attempts = 0;
+	let lateOpenSuccess: (() => void) | undefined;
+	let lateHandleClosed = false;
+	indexedDB.open = ((dbName: string, version?: number) => {
+		attempts++;
+		if (attempts === 1) {
+			const fakeRequest = {
+				result: { close() { lateHandleClosed = true; } } as unknown as IDBDatabase
+			} as IDBOpenDBRequest;
+			lateOpenSuccess = () => fakeRequest.onsuccess?.call(fakeRequest, new Event('success'));
+			return fakeRequest;
+		}
+		return realOpen(dbName, version);
+	}) as typeof indexedDB.open;
+
+	const reloadedDoc = new Y.Doc({ gc: false });
+	let reloaded: LocalPersistence | null = null;
+	try {
+		reloaded = new LocalPersistence(name, reloadedDoc, { openTimeoutMs: 25, readTimeoutMs: 200, startupRetries: 1 });
+		await reloaded.whenSynced;
+		assert.equal(attempts, 2);
+		assert.equal(reloadedDoc.getMap('items').get('saved'), 'before-hang');
+		// If WebKit eventually fires onsuccess for the abandoned first open, it must close immediately.
+		const triggerLate = lateOpenSuccess as (() => void) | undefined;
+		triggerLate?.();
+		assert.equal(lateHandleClosed, true);
+	} finally {
+		indexedDB.open = realOpen;
+		await reloaded?.destroy();
+		reloadedDoc.destroy();
+	}
+});
+
+test('a permanently stalled indexedDB.open reports an error instead of hanging indefinitely', async () => {
+	const realOpen = indexedDB.open.bind(indexedDB);
+	let attempts = 0;
+	indexedDB.open = (() => {
+		attempts++;
+		return {} as IDBOpenDBRequest;
+	}) as typeof indexedDB.open;
+
+	const doc = new Y.Doc({ gc: false });
+	const errors: unknown[] = [];
+	const local = new LocalPersistence('test-perm-hang-' + crypto.randomUUID(), doc, {
+		openTimeoutMs: 20, readTimeoutMs: 50, startupRetries: 1
+	});
+	local.on('error', (error: unknown) => errors.push(error));
+	try {
+		await assert.rejects(local.whenSynced, /did not respond/i);
+		assert.equal(attempts, 2);
+		assert.equal(local.synced, false);
+		assert.ok(errors.length >= 1);
+		// Destroying a failed/unloaded persistence with no pending edits must not hang.
+		await local.destroy();
+	} finally {
+		indexedDB.open = realOpen;
+		doc.destroy();
+	}
+});
+
+test('a stalled initial read transaction retries cleanly and restores data', async () => {
+	const { doc, local, name } = await fixture();
+	doc.getMap('items').set('saved', 'after-read-retry');
+	await local.flush();
+	await local.destroy();
+	doc.destroy();
+
+	const realTx = IDBDatabase.prototype.transaction;
+	let readAttempts = 0;
+	IDBDatabase.prototype.transaction = function (this: IDBDatabase, storeNames: string | Iterable<string>, mode?: IDBTransactionMode, options?: IDBTransactionOptions) {
+		if (mode === 'readonly' && ++readAttempts === 1) {
+			const noopReq = () => ({});
+			const fakeTx = {
+				abort() {},
+				objectStore() {
+					return { getAll: noopReq, openKeyCursor: noopReq, get: noopReq, count: noopReq };
+				}
+			};
+			return fakeTx as unknown as IDBTransaction;
+		}
+		return realTx.call(this, storeNames, mode, options);
+	};
+
+	const reloadedDoc = new Y.Doc({ gc: false });
+	let reloaded: LocalPersistence | null = null;
+	try {
+		reloaded = new LocalPersistence(name, reloadedDoc, { openTimeoutMs: 200, readTimeoutMs: 25, startupRetries: 1 });
+		await reloaded.whenSynced;
+		assert.equal(readAttempts, 2);
+		assert.equal(reloadedDoc.getMap('items').get('saved'), 'after-read-retry');
+	} finally {
+		IDBDatabase.prototype.transaction = realTx;
+		await reloaded?.destroy();
+		reloadedDoc.destroy();
+	}
+});
+
+test('unexpected db.onclose transparently reopens IndexedDB on subsequent saves', async () => {
+	const { doc, local, name } = await fixture();
+	try {
+		const originalDb = local.db!;
+		originalDb.close();
+		originalDb.onclose?.(new Event('close'));
+		assert.equal(local.db, null);
+
+		doc.getMap('items').set('after-close', 'persisted');
+		await local.flush();
+		assert.ok(local.db && local.db !== originalDb);
+		await local.destroy();
+
+		const verifyDoc = new Y.Doc({ gc: false });
+		const verify = new LocalPersistence(name, verifyDoc);
+		try {
+			await verify.whenSynced;
+			assert.equal(verifyDoc.getMap('items').get('after-close'), 'persisted');
+		} finally { await verify.destroy(); verifyDoc.destroy(); }
+	} finally { doc.destroy(); }
+});
+
+test('needsCompaction tracks in-memory record sizes across writes and compaction', async () => {
+	const { doc, local } = await fixture();
+	try {
+		doc.getText('note').insert(0, 'x'.repeat(280_000));
+		await local.flush();
+		assert.equal(local.needsCompaction(), false);
+		doc.getText('note').insert(0, 'y'.repeat(100_000));
+		await local.flush();
+		assert.equal(local.needsCompaction(), false);
+		doc.getText('note').insert(0, 'z'.repeat(200_000));
+		await local.flush();
+		assert.equal(local.needsCompaction(), true);
+		const result = await compactCache(await local.getDatabase(), { force: false });
+		assert.equal(result.skipped, false);
+		local.recordCompaction(result.recordsAfter, result.bytesAfter);
+		assert.equal(local.needsCompaction(), false);
+	} finally { await local.destroy(); doc.destroy(); }
+});

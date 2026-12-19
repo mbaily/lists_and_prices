@@ -4,6 +4,17 @@ export const storageState = $state<{
 }>({ checking: false, persistence: 'unknown', usage: null, quota: null, error: null, offlineLaunch: false });
 
 let checking: Promise<void> | null = null;
+const STORAGE_API_TIMEOUT_MS = 5000;
+
+function withTimeout<T>(promise: Promise<T>, ms = STORAGE_API_TIMEOUT_MS): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	return Promise.race([
+		promise,
+		new Promise<T>((_, reject) => {
+			timer = setTimeout(() => reject(new Error('Storage check timed out.')), ms);
+		})
+	]).finally(() => clearTimeout(timer));
+}
 
 export function checkBrowserStorage(requestPersistence = false): Promise<void> {
 	if (checking) return checking;
@@ -13,12 +24,12 @@ export function checkBrowserStorage(requestPersistence = false): Promise<void> {
 		const storage = typeof navigator === 'undefined' ? undefined : navigator.storage;
 		if (!storage?.persisted) { storageState.persistence = 'unsupported'; return; }
 		try {
-			let persistent = await storage.persisted();
-			if (!persistent && requestPersistence && storage.persist) persistent = await storage.persist();
+			let persistent = await withTimeout(storage.persisted());
+			if (!persistent && requestPersistence && storage.persist) persistent = await withTimeout(storage.persist());
 			storageState.persistence = persistent ? 'persistent' : 'best-effort';
 		} catch { storageState.error = 'Could not check storage protection. Try again.'; }
 		try {
-			const estimate = await storage.estimate?.();
+			const estimate = storage.estimate ? await withTimeout(storage.estimate()) : undefined;
 			storageState.usage = estimate?.usage ?? null;
 			storageState.quota = estimate?.quota ?? null;
 		} catch { /* Protection status is still useful without a size estimate. */ }

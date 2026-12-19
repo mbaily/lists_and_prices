@@ -24,7 +24,18 @@
 
 	let ready = $state(false);
 	let continueOffline = $state(false);
+	let slowLoad = $state(false);
 	const showLogin = $derived(!auth.username || (auth.needsLogin && !continueOffline));
+	const loadingLocal = $derived(ready && !showLogin && !idbSynced.done && localSaveState.status !== 'error');
+
+	$effect(() => {
+		if (!loadingLocal) {
+			slowLoad = false;
+			return;
+		}
+		const timer = setTimeout(() => { slowLoad = true; }, 5000);
+		return () => clearTimeout(timer);
+	});
 
 	$effect(() => {
 		if (!auth.needsLogin) continueOffline = false;
@@ -86,7 +97,13 @@
 		{#if dokuwikiUi.tokenDialogOpen}<DokuWikiTokenDialog />{/if}
 	{/if}
 {:else}
-	<div class="startup-message" role="status">{ready ? 'Loading data from this device…' : 'Starting the app…'}</div>
+	<div class="startup-message" role="status">
+		<p>{ready ? 'Loading data from this device…' : 'Starting the app…'}</p>
+		{#if slowLoad}
+			<p class="startup-slow">Taking longer than expected. If Safari stalled while opening local storage, try reloading.</p>
+			<button class="startup-reload" onclick={() => window.location.reload()}>Reload page</button>
+		{/if}
+	</div>
 {/if}
 
 <style>
@@ -94,8 +111,28 @@
 		position: fixed;
 		inset: 0;
 		display: flex;
+		flex-direction: column;
 		align-items: center;
 		justify-content: center;
+		gap: 0.75rem;
+		padding: 1.5rem;
+		text-align: center;
 		color: var(--text2);
+	}
+	.startup-message p {
+		margin: 0;
+	}
+	.startup-slow {
+		max-width: 22rem;
+		font-size: 0.9rem;
+	}
+	.startup-reload {
+		padding: 0.65rem 1.2rem;
+		border: 1px solid var(--border);
+		border-radius: 10px;
+		background: var(--bg2);
+		color: var(--text);
+		font-size: 0.95rem;
+		cursor: pointer;
 	}
 </style>

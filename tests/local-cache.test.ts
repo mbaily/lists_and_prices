@@ -139,16 +139,16 @@ test('provider persistence and its own compaction still work after cache replace
 	} finally { await provider.destroy(); doc.destroy(); }
 });
 
-test('maintenance checks when hidden and at the row cap, never on a timer, and stops on teardown', async (t) => {
+test('maintenance never compacts while hidden, checks when visible or saved only when needed, and stops on teardown', async (t) => {
 	t.mock.timers.enable({ apis: ['setTimeout'] });
 	const target = new EventTarget() as EventTarget & { visibilityState: string };
 	target.visibilityState = 'visible';
 	let calls = 0;
-	let records = 10;
+	let needed = false;
 	const saved = new Set<() => void>();
 	const stop = maintainCache({
 		compact: async () => { calls++; },
-		records: () => records,
+		shouldCompact: () => needed,
 		onSaved: listener => { saved.add(listener); return () => saved.delete(listener); },
 		onError: error => { throw error; },
 		target: target as unknown as Document,
@@ -156,28 +156,37 @@ test('maintenance checks when hidden and at the row cap, never on a timer, and s
 	t.mock.timers.tick(120_000);
 	for (const listener of saved) listener();
 	assert.equal(calls, 0);
-	target.dispatchEvent(new Event('visibilitychange'));
-	assert.equal(calls, 0);
+	// Even when compaction is needed, hiding the tab must never start a readwrite transaction.
+	needed = true;
 	target.visibilityState = 'hidden';
 	target.dispatchEvent(new Event('visibilitychange'));
+	for (const listener of saved) listener();
+	assert.equal(calls, 0);
+	// Returning to visible or saving while visible triggers compaction when needed.
+	target.visibilityState = 'visible';
+	target.dispatchEvent(new Event('visibilitychange'));
 	assert.equal(calls, 1);
-	records = COMPACT_MAX_RECORDS;
+	for (const listener of saved) listener();
+	assert.equal(calls, 2);
+	needed = false;
+	target.dispatchEvent(new Event('visibilitychange'));
 	for (const listener of saved) listener();
 	assert.equal(calls, 2);
 	stop();
 	assert.equal(saved.size, 0);
+	needed = true;
 	target.dispatchEvent(new Event('visibilitychange'));
 	assert.equal(calls, 2);
 });
 
 test('maintenance reports which trigger failed', async () => {
 	const target = new EventTarget() as EventTarget & { visibilityState: string };
-	target.visibilityState = 'hidden';
+	target.visibilityState = 'visible';
 	const failures: string[] = [];
 	const saved = new Set<() => void>();
 	const stop = maintainCache({
 		compact: async () => { throw new Error('disk full'); },
-		records: () => COMPACT_MAX_RECORDS,
+		shouldCompact: () => true,
 		onSaved: listener => { saved.add(listener); return () => saved.delete(listener); },
 		onError: (error, trigger) => { failures.push(`${trigger}: ${(error as Error).message}`); },
 		target: target as unknown as Document,
@@ -185,8 +194,25 @@ test('maintenance reports which trigger failed', async () => {
 	target.dispatchEvent(new Event('visibilitychange'));
 	for (const listener of saved) listener();
 	await new Promise(resolve => setTimeout(resolve, 0));
-	assert.deepEqual(failures, ['hidden: disk full', 'row-cap: disk full']);
+	assert.deepEqual(failures, ['visible: disk full', 'saved: disk full']);
 	stop();
+});
+
+test('skipped automatic compaction uses only a readonly transaction and never takes a write lock', async () => {
+	const { doc, provider, db } = await fixture();
+	try {
+		doc.getText('note').insert(0, 'small');
+		await append(db, [Y.encodeStateAsUpdate(doc)]);
+		const modes: IDBTransactionMode[] = [];
+		const original = db.transaction.bind(db);
+		db.transaction = ((stores: string | Iterable<string>, mode: IDBTransactionMode = 'readonly', options?: IDBTransactionOptions) => {
+			modes.push(mode);
+			return original(stores, mode, options);
+		}) as typeof db.transaction;
+		const skipped = await compactCache(db, { force: false });
+		assert.equal(skipped.skipped, true);
+		assert.deepEqual(modes, ['readonly']);
+	} finally { await provider.destroy(); doc.destroy(); }
 });
 
 test('automatic compaction skips small logs and runs once the tail outgrows the snapshot', async () => {
