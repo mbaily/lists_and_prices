@@ -2796,7 +2796,7 @@
 				data-sibling-index={sibIdx}
 				data-parent-key={parentKey}
 				data-item-id={item.id}
-				style={level > 0 ? `padding-left:calc(0.75rem + ${level} * 1.5rem)` : undefined}
+				style={level > 0 ? `padding-left:calc(var(--row-pad-left) + ${level} * var(--row-indent))` : undefined}
 			>
 				{#if !item.heading && collapsibleIds.has(item.id)}
 					{@const folded = isCollapsed(item.id)}
@@ -4120,6 +4120,10 @@
 	.bulk-btn.filter-btn { margin-left: auto; }
 	.bulk-btn.filter-active { color: var(--accent); border-color: var(--accent); }
 	.item-list {
+		--row-pad-left: 0.25rem;
+		--row-pad-right: 0.75rem;
+		--row-indent: 1.5rem;
+		--row-icon-width: max(1.25rem, var(--row-icon-size, 1.75rem));
 		flex: 1;
 		overflow-x: hidden;
 		overflow-y: auto;
@@ -4127,11 +4131,16 @@
 		/* Leave room for the FAB at the bottom */
 		padding-bottom: 5rem;
 	}
+	@media (pointer: fine) {
+		.item-list {
+			--row-icon-width: max(1.25rem, var(--row-icon-size, 1.45rem));
+		}
+	}
 	.item-row {
 		display: flex;
 		align-items: center;
-		gap: 0.4rem;
-		padding: var(--item-spacing, 8px) 0.75rem;
+		gap: 0.35rem;
+		padding: var(--item-spacing, 8px) var(--row-pad-right) var(--item-spacing, 8px) var(--row-pad-left);
 		border-bottom: 1px solid var(--border);
 		transition: background 0.15s, opacity 0.15s;
 		line-height: var(--row-line-height, normal);
@@ -4155,7 +4164,7 @@
 		width: 100%;
 		font-size: 0.75rem;
 		color: var(--text-muted, #888);
-		padding-left: 2.2rem;
+		padding-left: calc(var(--row-icon-width) + 0.35rem);
 		margin-top: -0.3rem;
 		opacity: 0.7;
 	}
@@ -4165,13 +4174,13 @@
 			flex-direction: column;
 			align-items: stretch;
 			gap: 0;
-			padding: var(--item-spacing, 0.4rem) 0.75rem;
+			padding: var(--item-spacing, 0.4rem) var(--row-pad-right) var(--item-spacing, 0.4rem) var(--row-pad-left);
 		}
 		.item-row.priced-row.has-bills { padding-bottom: 0; }
 		.priced-top {
 			display: flex;
 			align-items: center;
-			gap: 0.4rem;
+			gap: 0.35rem;
 		}
 		.priced-bottom {
 			display: flex;
@@ -4289,7 +4298,7 @@
 	.item-row.heading {
 		background: var(--bg2);
 		border-top: 1px solid var(--border);
-		padding: var(--item-spacing, 4px) 0.75rem;
+		padding: var(--item-spacing, 4px) var(--row-pad-right) var(--item-spacing, 4px) var(--row-pad-left);
 	}
 	.heading-name {
 		font-weight: 700;
@@ -4305,15 +4314,15 @@
 		cursor: pointer;
 		padding: 0;
 		flex-shrink: 0;
-		min-width: 50px;
+		min-width: var(--row-icon-width);
 		display: flex;
 		align-items: center;
-		justify-content: center;
+		justify-content: flex-start;
 		color: var(--list-color, var(--text));
 	}
 	@media (pointer: fine) {
 		/* Mouse/trackpad users: revert to original size */
-		.check-btn { font-size: var(--row-icon-size, 1.4rem); min-width: 44px; }
+		.check-btn { font-size: var(--row-icon-size, 1.4rem); }
 	}
 	.chip-row {
 		display: flex;
@@ -4498,9 +4507,12 @@
 	.folder-icon {
 		font-size: var(--row-icon-size, 1.1rem);
 		flex-shrink: 0;
-		min-width: 50px;
+		min-width: var(--row-icon-width);
 		display: flex;
 		align-items: center;
+		justify-content: flex-start;
+	}
+	.folder-up .folder-icon {
 		justify-content: center;
 	}
 	.folder-name {
@@ -4509,9 +4521,9 @@
 	}
 	.collapse-toggle {
 		flex-shrink: 0;
-		width: 1.4rem;
+		width: 1rem;
 		height: 1.6rem;
-		margin: 0 -0.2rem 0 -0.35rem;
+		margin: 0 -0.15rem 0 0;
 		padding: 0;
 		border: none;
 		background: none;
@@ -4527,10 +4539,10 @@
 	.note-icon {
 		font-size: var(--row-icon-size, 1.1rem);
 		flex-shrink: 0;
-		min-width: 50px;
+		min-width: var(--row-icon-width);
 		display: flex;
 		align-items: center;
-		justify-content: center;
+		justify-content: flex-start;
 	}
 	.note-name, .note-name.editing {
 		font-size: 1rem;
@@ -4774,6 +4786,7 @@
 	.nearby-return-link:focus-visible { outline: 2px solid var(--accent); }
 	.item-row.linked-item {
 		position: relative;
+		padding-left: calc(var(--row-pad-left) + 4px);
 	}
 	.item-row.linked-item::before {
 		content: '';
@@ -4788,10 +4801,15 @@
 	}
 
 	@media (max-width: 600px) {
-		.item-row { padding-left: 0.25rem; padding-right: 0.25rem; gap: 0.1rem; }
+		.item-list {
+			--row-pad-left: 0.15rem;
+			--row-pad-right: 0.25rem;
+			--row-indent: 1.25rem;
+		}
+		.item-row, .priced-top { gap: 0.1rem; }
+		.journal-date { padding-left: calc(var(--row-icon-width) + 0.1rem); }
+		.collapse-toggle { width: 0.95rem; margin: 0; }
 		.drag-handle { min-width: 24px; }
-		.check-btn { min-width: 32px; }
-		.note-icon, .folder-icon { min-width: 32px; }
 	}
 	.sel-move-section > .sel-move-btn { margin-top: 0.5rem; }
 </style>
