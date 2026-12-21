@@ -2737,7 +2737,7 @@ ${bodyHtml}
 		line-height: var(--row-line-height, normal);
 	}
 	.folder-row, .list-row {
-		padding-left: 1.35rem;
+		padding-left: 9px;
 	}
 	.folder-row::before, .list-row::before {
 		content: '';
@@ -2880,12 +2880,13 @@ ${bodyHtml}
 		border: none;
 		font-size: var(--row-icon-size, 1.3rem);
 		cursor: pointer;
+		margin: 0;
 		padding: 0;
 		flex-shrink: 0;
-		min-width: 36px;
+		min-width: max(1.15rem, var(--row-icon-size, 1.3rem));
 		display: flex;
 		align-items: center;
-		justify-content: center;
+		justify-content: flex-start;
 		color: var(--row-color, var(--accent));
 	}
 	.dot {
