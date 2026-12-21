@@ -70,7 +70,7 @@ test('todo checkboxes start flush at the 4px row padding with no collapse spacer
 		'collapseControl should render after checkControl so checkboxes stay 4px from the left edge');
 });
 
-test('folder view rows leave a 4px gap between the 5px colour tab and the checkbox', () => {
+test('folder view rows match the gap between the 5px colour tab and checkbox to the row gap on the RHS', () => {
 	const homeSource = readFileSync(new URL('../src/lib/components/HomeScreen.svelte', import.meta.url), 'utf8');
 	const homeComponent = parse(homeSource, { modern: true });
 	const rules = new Map();
@@ -87,11 +87,11 @@ test('folder view rows leave a 4px gap between the 5px colour tab and the checkb
 	}
 	visit(homeComponent.css);
 
+	assert.match(rules.get('.row'), /gap:\s*0\.5rem\s*;/);
 	assert.match(rules.get('.folder-row::before, .list-row::before'), /width:\s*5px\s*;/);
-	assert.match(rules.get('.folder-row, .list-row'), /padding-left:\s*9px\s*;/);
+	assert.match(rules.get('.folder-row, .list-row'), /padding-left:\s*calc\(5px \+ 0\.5rem\)\s*;/);
 	const checkCircle = rules.get('.check-circle');
 	assert.match(checkCircle, /margin:\s*0\s*;/);
 	assert.match(checkCircle, /padding:\s*0\s*;/);
-	assert.match(checkCircle, /justify-content:\s*flex-start\s*;/);
-	assert.doesNotMatch(checkCircle, /min-width:\s*36px/);
+	assert.doesNotMatch(checkCircle, /min-width:/);
 });
