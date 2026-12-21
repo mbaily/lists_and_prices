@@ -2686,6 +2686,17 @@
 				>{item.checked ? '☑' : '☐'}</button>
 			{/if}
 		{/snippet}
+		{#snippet collapseControl(item: Item)}
+			{#if collapsibleIds.has(item.id)}
+				{@const folded = isCollapsed(item.id)}
+				<button type="button" class="collapse-toggle" aria-expanded={!folded}
+					aria-label={folded ? `Expand ${tName(item.name)}` : `Collapse ${tName(item.name)}`}
+					title={folded ? 'Show subtasks and subnotes' : 'Hide subtasks and subnotes'}
+					onpointerdown={(e) => { e.stopPropagation(); cancelLongPress(); }}
+					onkeydown={(e) => e.stopPropagation()}
+					onclick={(e) => { e.stopPropagation(); setCollapsed(item.id, !folded); }}>{folded ? '▸' : '▾'}</button>
+			{/if}
+		{/snippet}
 		{#snippet nearbyReturnLink(item: Item)}
 			{#if highlightItemId === item.id && onReturnNearby && settings.showNearbyReturnLink}
 				<a
@@ -2798,17 +2809,6 @@
 				data-item-id={item.id}
 				style={level > 0 ? `padding-left:calc(var(--row-pad-left) + ${level} * var(--row-indent))` : undefined}
 			>
-				{#if !item.heading && collapsibleIds.has(item.id)}
-					{@const folded = isCollapsed(item.id)}
-					<button type="button" class="collapse-toggle" aria-expanded={!folded}
-						aria-label={folded ? `Expand ${tName(item.name)}` : `Collapse ${tName(item.name)}`}
-						title={folded ? 'Show subtasks and subnotes' : 'Hide subtasks and subnotes'}
-						onpointerdown={(e) => { e.stopPropagation(); cancelLongPress(); }}
-						onkeydown={(e) => e.stopPropagation()}
-						onclick={(e) => { e.stopPropagation(); setCollapsed(item.id, !folded); }}>{folded ? '▸' : '▾'}</button>
-				{:else if !item.heading && collapsibleIds.size > 0}
-					<span class="collapse-toggle collapse-spacer" aria-hidden="true"></span>
-				{/if}
 				{#if item.heading}
 					<!-- Heading: full-width bold label, no checkbox, no price -->
 					{#if selectionMode}
@@ -2843,6 +2843,7 @@
 					{:else}
 						<span class="note-icon">📝</span>
 					{/if}
+					{@render collapseControl(item)}
 					{@render nearbyReturnLink(item)}
 					<div role="button" tabindex="0" onkeydown={activateItemName}
 						class="item-name note-name"
@@ -2895,6 +2896,7 @@
 					<!-- Priced: name wraps top line, controls on bottom line -->
 					<div class="priced-top">
 						{@render checkControl(item)}
+						{@render collapseControl(item)}
 						{@render nearbyReturnLink(item)}
 						<div role="button" tabindex="0" onkeydown={activateItemName}
 							class="item-name"
@@ -2946,6 +2948,7 @@
 				{:else}
 					<!-- Plain: single row -->
 					{@render checkControl(item)}
+					{@render collapseControl(item)}
 					{@render nearbyReturnLink(item)}
 					<div role="button" tabindex="0" onkeydown={activateItemName}
 						class="item-name"
@@ -4120,7 +4123,7 @@
 	.bulk-btn.filter-btn { margin-left: auto; }
 	.bulk-btn.filter-active { color: var(--accent); border-color: var(--accent); }
 	.item-list {
-		--row-pad-left: 0.25rem;
+		--row-pad-left: 4px;
 		--row-pad-right: 0.75rem;
 		--row-indent: 1.5rem;
 		--row-icon-width: max(1.25rem, var(--row-icon-size, 1.75rem));
@@ -4312,6 +4315,7 @@
 		border: none;
 		font-size: var(--row-icon-size, 1.82rem);
 		cursor: pointer;
+		margin: 0;
 		padding: 0;
 		flex-shrink: 0;
 		min-width: var(--row-icon-width);
@@ -4523,7 +4527,7 @@
 		flex-shrink: 0;
 		width: 1rem;
 		height: 1.6rem;
-		margin: 0 -0.15rem 0 0;
+		margin: 0 -0.15rem;
 		padding: 0;
 		border: none;
 		background: none;
@@ -4535,7 +4539,6 @@
 		align-items: center;
 		justify-content: center;
 	}
-	.collapse-spacer { cursor: default; }
 	.note-icon {
 		font-size: var(--row-icon-size, 1.1rem);
 		flex-shrink: 0;
@@ -4802,7 +4805,6 @@
 
 	@media (max-width: 600px) {
 		.item-list {
-			--row-pad-left: 0.15rem;
 			--row-pad-right: 0.25rem;
 			--row-indent: 1.25rem;
 		}

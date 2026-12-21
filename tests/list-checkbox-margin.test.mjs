@@ -29,13 +29,13 @@ function findRules(selector, mediaQuery = null) {
 	return found;
 }
 
-test('list rows use compact left padding on both desktop and mobile across plain, priced and heading rows', () => {
+test('list rows use 4px left padding on both desktop and mobile across plain, priced and heading rows', () => {
 	const [desktopList] = findRules('.item-list');
-	assert.match(desktopList, /--row-pad-left:\s*0\.25rem\s*;/);
+	assert.match(desktopList, /--row-pad-left:\s*4px\s*;/);
 
 	const [mobileList] = findRules('.item-list', '(max-width: 600px)');
-	assert.ok(mobileList, 'expected mobile .item-list padding override');
-	assert.match(mobileList, /--row-pad-left:\s*0\.15rem\s*;/);
+	assert.ok(mobileList, 'expected mobile .item-list override');
+	assert.doesNotMatch(mobileList, /--row-pad-left:/);
 
 	for (const selector of ['.item-row', '.item-row.priced-row', '.item-row.heading']) {
 		const [block] = findRules(selector);
@@ -46,7 +46,11 @@ test('list rows use compact left padding on both desktop and mobile across plain
 	assert.match(source, /padding-left:calc\(var\(--row-pad-left\)\s*\+\s*\$\{level\}\s*\*\s*var\(--row-indent\)\)/);
 });
 
-test('todo checkboxes and sibling row icons align flush left without wide centered dead space', () => {
+test('todo checkboxes start flush at the 4px row padding with no collapse spacer ahead of them', () => {
+	const [checkBtn] = findRules('.check-btn');
+	assert.match(checkBtn, /margin:\s*0\s*;/);
+	assert.match(checkBtn, /padding:\s*0\s*;/);
+
 	for (const selector of ['.check-btn', '.note-icon', '.folder-icon']) {
 		const [block] = findRules(selector);
 		assert.ok(block, `expected CSS rule for ${selector}`);
@@ -58,8 +62,10 @@ test('todo checkboxes and sibling row icons align flush left without wide center
 	assert.ok(fineCheck);
 	assert.doesNotMatch(fineCheck, /min-width:\s*44px/);
 
-	const [collapse] = findRules('.collapse-toggle');
-	assert.ok(collapse);
-	assert.match(collapse, /width:\s*1rem\s*;/);
-	assert.doesNotMatch(collapse, /margin:[^;]*-0\.35rem/);
+	assert.doesNotMatch(source, /collapse-spacer/);
+	const rowStart = source.indexOf('id="item-{item.id}"');
+	const checkRender = source.indexOf('{@render checkControl(item)}', rowStart);
+	const collapseRender = source.indexOf('{@render collapseControl(item)}', rowStart);
+	assert.ok(rowStart > 0 && checkRender > rowStart && collapseRender > checkRender,
+		'collapseControl should render after checkControl so checkboxes stay 4px from the left edge');
 });
